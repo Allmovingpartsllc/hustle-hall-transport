@@ -18,7 +18,7 @@ firebase.messaging().onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE_NAME = 'hustle-hall-v60';
+const CACHE_NAME = 'hustle-hall-v61';
 const APP_FILES = [
   './',
   './index.html',
