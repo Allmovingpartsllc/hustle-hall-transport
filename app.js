@@ -38,6 +38,7 @@ const PRICES = { small: 5, medium: 10, large: 20, extraLarge: 50 };
 const PROMO_MINIMUM_SUBTOTAL = 15;
 const RIDE_BASE_FARE = 3;
 const PROMO_CODES = {
+  MULTISTOP20: { type: 'percent', value: 20, service: 'ride', label: '20% off eligible multi-stop rides' },
   WELCOME10: { type: 'percent', value: 10, maxDiscount: 5, label: '10% off, up to $5' },
   LOCAL5: { type: 'fixed', value: 5, minimumSubtotal: 15, label: '$5 off orders of $15 or more' },
   SCHOOL: { type: 'percent', value: 30, maxDiscount: 5, service: 'ride', allowMultiRide: true, label: '30% off rides, up to $5 per ride' },
@@ -66,7 +67,10 @@ function calculatePromo(form, subtotal, options = {}) {
   const enteredCode = String(form.elements.promoCode?.value || '').trim().toUpperCase();
   const validRideRoute = form.dataset.service === 'ride' && Number(form.elements.miles?.value || 0) > 0;
   const tuesdayFiveEligible = validRideRoute && isTuesdayFiveEligible(form);
-  let code = tuesdayFiveEligible ? 'TUESDAY5' : enteredCode;
+  const stops = [...form.querySelectorAll('[data-stop-address]')];
+  const routeFields = [form.elements.pickup, ...stops, form.elements.delivery];
+  const eligibleStops = validRideRoute && stops.length > 0 && routeFields.every(field => field?.value.trim() && field.dataset.lat && field.dataset.lon) && stops.some(stop => ![form.elements.pickup, form.elements.delivery].some(endpoint => endpoint.dataset.lat === stop.dataset.lat && endpoint.dataset.lon === stop.dataset.lon));
+  let code = eligibleStops ? 'MULTISTOP20' : tuesdayFiveEligible ? 'TUESDAY5' : enteredCode;
   const message = form.querySelector('[data-promo-message]');
   const discountRow = form.querySelector('[data-promo-discount-row]');
   const discountValue = form.querySelector('[data-promo-discount]');
@@ -80,6 +84,14 @@ function calculatePromo(form, subtotal, options = {}) {
   const isMultiRideReady = !isMultiRide || Number(options.multiRideCount || 0) > 0;
   if (!hasEligibleSubtotal || (form.dataset.service === 'ride' && (!validRideRoute || !isMultiRideReady))) {
     messageText = 'Enter a valid route and required trip details to unlock eligible promotions.';
+  } else if (code === 'MULTISTOP20') {
+    if (eligibleStops) {
+      discount = Math.round(subtotal * 20) / 100;
+      accepted = true;
+      messageText = '20% multi-stop discount applied automatically. Other promotions cannot be combined with this offer.';
+    } else {
+      messageText = 'The 20% discount requires a valid additional stop.';
+    }
   } else if (code === 'TUESDAY5') {
     if (tuesdayFiveEligible) {
       discount = Math.max(0, subtotal - 5);
@@ -120,7 +132,7 @@ function calculatePromo(form, subtotal, options = {}) {
   }
   if (discountRow) discountRow.hidden = !discount;
   if (discountValue) discountValue.textContent = `-${money(discount)}`;
-  return { promoCode: accepted ? code : '', promoDiscount: discount, promoLabel: accepted ? (PROMO_CODES[code]?.label || '') : '', promoPending: pending, autoPromo: accepted && code === 'TUESDAY5' };
+  return { promoCode: accepted ? code : '', promoDiscount: discount, promoLabel: accepted ? (PROMO_CODES[code]?.label || '') : '', promoPending: pending, autoPromo: accepted && (code === 'TUESDAY5' || code === 'MULTISTOP20') };
 }
 const makeId = () => `HHT-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${String(Date.now()).slice(-5)}`;
 
@@ -386,7 +398,8 @@ document.querySelectorAll('[data-booking-form]').forEach((form) => {
     const fields = Object.fromEntries(new FormData(form));
     const quote = calculator(form);
     const addressFields = form.querySelectorAll('[data-address]');
-    const [pickupField, deliveryField] = addressFields;
+    const pickupField = form.elements.pickup || addressFields[0];
+    const deliveryField = form.elements.delivery || addressFields[1];
     const order = {
       id: makeId(),
       service: form.dataset.service,
@@ -451,7 +464,7 @@ const trackingForm = document.querySelector('[data-tracking-form]');
 if (trackingForm) trackingForm.addEventListener('submit', (event) => { event.preventDefault(); const q = new FormData(trackingForm).get('lookup').trim().toLowerCase(); const matches = readOrders().filter(o => o.id.toLowerCase() === q || o.phone.replace(/\D/g, '') === q.replace(/\D/g, '')); const result = document.querySelector('[data-tracking-result]'); result.innerHTML = matches.length ? matches.map(o => `<article class="result-card"><h2>${o.id}</h2>${orderDetails(o)}<a class="button button-small button-secondary" href="receipt.html?id=${encodeURIComponent(o.id)}">View receipt</a></article>`).join('') : '<p>No order was found. Check the receipt number or phone number and try again.</p>'; });
 
 const receipt = document.querySelector('[data-receipt]');
-if (receipt) { const id = new URLSearchParams(location.search).get('id'); const order = readOrders().find(o => o.id === id); receipt.innerHTML = order ? `<p class="eyebrow">AllMovingParts LLC</p><h1>Digital receipt</h1><p class="receipt-id">${order.id}</p><p>Created ${order.createdAt}</p><hr>${orderDetails(order)}<hr>${order.service === 'package' ? `<div class="receipt-row"><span>${order.size} package</span><strong>${money(order.base)}</strong></div><div class="receipt-row"><span>Distance surcharge</span><strong>${money(order.surcharge)}</strong></div><div class="receipt-row"><span>Distance</span><strong>${order.miles} miles</strong></div><div class="receipt-row receipt-total"><span>Total</span><strong>${money(order.total)}</strong></div>` : order.quotePending ? `<div class="receipt-row"><span>Booking type</span><strong>Multi-day ride request</strong></div><div class="receipt-row"><span>Service dates</span><strong>${order.startDate || 'To be confirmed'} to ${order.endDate || 'To be confirmed'}</strong></div><div class="receipt-row"><span>Rides per day</span><strong>${order.ridesPerDay || 1}</strong></div><div class="receipt-row"><span>Estimated rides</span><strong>${order.estimatedRideCount || 'To be confirmed'}</strong></div><div class="receipt-row"><span>Per-ride estimate</span><strong>${order.perRideEstimate ? money(order.perRideEstimate) : 'To be confirmed'}</strong></div>${order.promoCode ? `<div class="receipt-row"><span>Promo discount</span><strong>-${money(order.promoDiscount)}</strong></div>` : ''}<div class="receipt-row receipt-total"><span>Pre-approval estimate</span><strong>${order.total ? money(order.total) : 'To be confirmed'}</strong></div><p>This estimate is not a final charge. Availability, route changes, added stops, tolls, and schedule changes may affect the approved price.</p>` : order.rideType === 'round' ? `<h2>Round-trip breakdown</h2><div class="receipt-row"><span>Outbound · ${escapePortalText(order.date || '')} ${escapePortalText(order.time || '')}</span><strong>${money(order.outboundFare)}</strong></div><div class="receipt-row"><span>Outbound distance / time</span><strong>${escapePortalText(order.outboundMiles || 0)} mi · ${escapePortalText(order.outboundMinutes || 0)} min</strong></div><div class="receipt-row"><span>Return · ${escapePortalText(order.returnDate || '')} ${escapePortalText(order.returnTime || '')}</span><strong>${money(order.returnFare)}</strong></div><div class="receipt-row"><span>Return distance / time</span><strong>${escapePortalText(order.returnMiles || 0)} mi · ${escapePortalText(order.returnMinutes || 0)} min</strong></div>${order.promoDiscount ? `<div class="receipt-row"><span>Discount</span><strong>-${money(order.promoDiscount)}</strong></div>` : ''}<div class="receipt-row receipt-total"><span>Round-trip total</span><strong>${money(order.total)}</strong></div>` : `<div class="receipt-row"><span>Base fare</span><strong>${money(order.base)}</strong></div><div class="receipt-row"><span>Mileage (${order.miles} miles)</span><strong>${money(order.mileCharge)}</strong></div><div class="receipt-row"><span>Time (${order.minutes} minutes)</span><strong>${money(order.minuteCharge)}</strong></div><div class="receipt-row receipt-total"><span>Total</span><strong>${money(order.total)}</strong></div>`}<hr><p><strong>Hustle Hard. Deliver Smart.</strong><br>239-800-1380<br>Powered by ALLMOVINGPARTS LLC</p>` : '<h1>Receipt not found</h1><p>This receipt is not available in this browser.</p>'; }
+if (receipt) { const id = new URLSearchParams(location.search).get('id'); const order = readOrders().find(o => o.id === id); receipt.innerHTML = order ? `<p class="eyebrow">AllMovingParts LLC</p><h1>Digital receipt</h1><p class="receipt-id">${order.id}</p><p>Created ${order.createdAt}</p><hr>${orderDetails(order)}<hr>${order.service === 'package' ? `<div class="receipt-row"><span>${order.size} package</span><strong>${money(order.base)}</strong></div><div class="receipt-row"><span>Distance surcharge</span><strong>${money(order.surcharge)}</strong></div><div class="receipt-row"><span>Distance</span><strong>${order.miles} miles</strong></div><div class="receipt-row receipt-total"><span>Total</span><strong>${money(order.total)}</strong></div>` : order.quotePending ? `<div class="receipt-row"><span>Booking type</span><strong>Multi-day ride request</strong></div><div class="receipt-row"><span>Service dates</span><strong>${order.startDate || 'To be confirmed'} to ${order.endDate || 'To be confirmed'}</strong></div><div class="receipt-row"><span>Rides per day</span><strong>${order.ridesPerDay || 1}</strong></div><div class="receipt-row"><span>Estimated rides</span><strong>${order.estimatedRideCount || 'To be confirmed'}</strong></div><div class="receipt-row"><span>Per-ride estimate</span><strong>${order.perRideEstimate ? money(order.perRideEstimate) : 'To be confirmed'}</strong></div>${order.promoCode ? `<div class="receipt-row"><span>Promo discount</span><strong>-${money(order.promoDiscount)}</strong></div>` : ''}<div class="receipt-row receipt-total"><span>Pre-approval estimate</span><strong>${order.total ? money(order.total) : 'To be confirmed'}</strong></div><p>This estimate is not a final charge. Availability, route changes, added stops, tolls, and schedule changes may affect the approved price.</p>` : order.rideType === 'round' ? `<h2>Round-trip breakdown</h2><div class="receipt-row"><span>Outbound · ${escapePortalText(order.date || '')} ${escapePortalText(order.time || '')}</span><strong>${money(order.outboundFare)}</strong></div><div class="receipt-row"><span>Outbound distance / time</span><strong>${escapePortalText(order.outboundMiles || 0)} mi · ${escapePortalText(order.outboundMinutes || 0)} min</strong></div><div class="receipt-row"><span>Return · ${escapePortalText(order.returnDate || '')} ${escapePortalText(order.returnTime || '')}</span><strong>${money(order.returnFare)}</strong></div><div class="receipt-row"><span>Return distance / time</span><strong>${escapePortalText(order.returnMiles || 0)} mi · ${escapePortalText(order.returnMinutes || 0)} min</strong></div>${order.promoDiscount ? `<div class="receipt-row"><span>Discount</span><strong>-${money(order.promoDiscount)}</strong></div>` : ''}<div class="receipt-row receipt-total"><span>Round-trip total</span><strong>${money(order.total)}</strong></div>` : `<div class="receipt-row"><span>Base fare</span><strong>${money(order.base)}</strong></div><div class="receipt-row"><span>Mileage (${order.miles} miles)</span><strong>${money(order.mileCharge)}</strong></div><div class="receipt-row"><span>Time (${order.minutes} minutes)</span><strong>${money(order.minuteCharge)}</strong></div>${order.promoDiscount ? `<div class="receipt-row"><span>${order.promoCode === 'MULTISTOP20' ? 'Multi-stop discount (20%)' : 'Discount'}</span><strong>-${money(order.promoDiscount)}</strong></div>` : ''}<div class="receipt-row receipt-total"><span>Total</span><strong>${money(order.total)}</strong></div>`}<hr><p><strong>Hustle Hard. Deliver Smart.</strong><br>239-800-1380<br>Powered by ALLMOVINGPARTS LLC</p>` : '<h1>Receipt not found</h1><p>This receipt is not available in this browser.</p>'; }
 
 function requestStatusNote(status) {
   return new Promise((resolve) => {
@@ -683,6 +696,8 @@ async function calculateRoute(form) {
   }
   try {
     if (status) status.textContent = 'Calculating the complete route…';
+    const routeRequest = String(Number(form.dataset.routeRequest || 0) + 1);
+    form.dataset.routeRequest = routeRequest;
     for (const input of inputs) {
       if (!input.dataset.lat || !input.dataset.lon) {
         const [place] = await geocodeAddress(input.value);
@@ -698,6 +713,7 @@ async function calculateRoute(form) {
       if (!form.elements.returnDate?.value || !form.elements.returnTime?.value || Number.isNaN(back.getTime()) || back.getTime() < depart.getTime() + Number(form.elements.minutes?.value || 0) * 60000) throw new Error('Choose a return pickup date and time after the outbound ride arrives.');
     }
     const coords = inputs.map(input => `${input.dataset.lon},${input.dataset.lat}`).join(';');
+    const routeStillCurrent = () => form.dataset.routeRequest === routeRequest && [form.elements.pickup, ...form.querySelectorAll('[data-stop-address]'), form.elements.delivery].map(input => `${input.dataset.lon},${input.dataset.lat}`).join(';') === coords;
     const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`);
     const data = await response.json();
     if (!response.ok || data.code !== 'Ok' || !data.routes?.[0]) throw new Error('A driving route was not found.');
@@ -708,11 +724,13 @@ async function calculateRoute(form) {
       const returnResponse = await fetch(`https://router.project-osrm.org/route/v1/driving/${returnCoords}?overview=false`);
       const returnData = await returnResponse.json();
       if (!returnResponse.ok || returnData.code !== 'Ok' || !returnData.routes?.[0]) throw new Error('The return driving route could not be calculated.');
+      if (!routeStillCurrent()) return false;
       form.dataset.returnMiles = (returnData.routes[0].distance / 1609.344).toFixed(1);
       form.dataset.returnMinutes = String(Math.max(1, Math.ceil(returnData.routes[0].duration / 60)));
     } else {
       delete form.dataset.returnMiles; delete form.dataset.returnMinutes;
     }
+    if (!routeStillCurrent()) return false;
     form.elements.miles.value = (route.distance / 1609.344).toFixed(1);
     if (form.elements.minutes) form.elements.minutes.value = Math.max(1, Math.ceil(route.duration / 60));
     (form.dataset.service === 'package' ? calculatePackage : calculateRide)(form);
@@ -776,7 +794,10 @@ document.querySelectorAll('[data-booking-form]').forEach(form => {
     const fields = form.querySelector('[data-stops-fields]');
     const update = () => {
       list.querySelectorAll('[data-stop-row]').forEach((row, index) => { row.querySelector('[data-stop-label]').textContent = `Stop ${index + 1}`; });
-      add.disabled = list.querySelectorAll('[data-stop-row]').length >= 8;
+      const count = list.querySelectorAll('[data-stop-row]').length;
+      add.disabled = count >= 8;
+      add.textContent = count ? '+ Add another stop' : '+ Add a stop — save 20%';
+      if (selection) selection.value = count ? 'yes' : 'no';
     };
     add?.addEventListener('click', () => {
       const row = document.createElement('div'); row.className = 'form-grid'; row.dataset.stopRow = '1';
@@ -784,14 +805,16 @@ document.querySelectorAll('[data-booking-form]').forEach(form => {
       const heading = document.createElement('span'); heading.dataset.stopLabel = '1';
       const input = document.createElement('input'); input.name = 'stopAddress'; input.dataset.stopAddress = '1'; input.dataset.address = '1'; input.required = true; input.placeholder = 'Stop address';
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'button button-secondary'; remove.textContent = 'Remove stop';
-      remove.addEventListener('click', () => { row.remove(); update(); calculateRoute(form); });
+      remove.addEventListener('click', () => { row.remove(); update(); form.elements.miles.value = 0; if (form.elements.minutes) form.elements.minutes.value = 0; delete form.dataset.returnMiles; delete form.dataset.returnMinutes; calculateRide(form); calculateRoute(form); });
       label.append(heading, input); row.append(label, remove); list.append(row);
       setupAddressAutocomplete(form, input); update();
       form.elements.miles.value = 0;
       if (form.elements.minutes) form.elements.minutes.value = 0;
       delete form.dataset.returnMiles; delete form.dataset.returnMinutes;
       calculateRide(form);
+      input.focus();
     });
+    update();
     selection?.addEventListener('change', () => {
       const enabled = selection.value === 'yes';
       if (fields) fields.hidden = !enabled;
