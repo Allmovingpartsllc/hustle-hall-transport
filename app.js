@@ -535,8 +535,8 @@ function renderAdmin() {
     if (item) sendOrderNotification(item, 'status_update').catch((error) => console.warn('Status notification unavailable.', error));
     renderAdmin();
   }));
+  document.dispatchEvent(new Event('hht:admin-rendered'));
 }
-renderAdmin();
 document.querySelector('[data-admin-filter]')?.addEventListener('change', renderAdmin);
 function openAdminOrderDetails(order) {
   const mapsLink = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`;
@@ -847,6 +847,7 @@ async function signOut() {
 function accountNavigation() {
   const nav = document.querySelector('.main-nav');
   if (!nav) return;
+  nav.querySelectorAll('.account-link, .logout-button').forEach((item) => item.remove());
   const user = currentUser();
   if (!user) {
     if (!nav.querySelector('a[href="login.html"]')) {
@@ -928,16 +929,18 @@ let hhtDispatchChannel;
 let hhtDispatchPoll;
 let hhtLastCloudOrderSignature = '';
 function hhtOrderListSignature(orders) {
-  return orders.map((order) => [
-    order.id, order.status, order.total, order.createdAt, order.completedAt,
-    order.paymentStatus, order.cancellationNote, order.combinedInvoice?.id
-  ].join('|')).join('~');
+  return JSON.stringify(orders);
 }
 async function syncCloudOrders() {
   try {
     const client = await hhtSupabaseReady;
     const { data: { user } } = await client.auth.getUser();
-    if (!user) { if (adminOnlyPage || driverOnlyPage) window.location.replace(`login.html?next=${driverOnlyPage ? 'driver.html' : 'admin.html'}`); return; }
+    if (!user) {
+      localStorage.removeItem(HHT_SESSION);
+      accountNavigation();
+      if (adminOnlyPage || driverOnlyPage) window.location.replace(`login.html?next=${driverOnlyPage ? 'driver.html' : 'admin.html'}`);
+      return;
+    }
     const profile = await cloudProfile(client, user);
     if ((adminOnlyPage || driverOnlyPage) && profile.role !== 'admin') { window.location.replace('index.html'); return; }
     setCurrentUser(profile);
@@ -957,7 +960,13 @@ async function syncCloudOrders() {
       hhtDispatchChannel = client.channel('hht-live-dispatch').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => syncCloudOrders()).subscribe();
     }
     if (!hhtDispatchPoll && (adminOnlyPage || driverOnlyPage)) hhtDispatchPoll = window.setInterval(syncCloudOrders, 20000);
-  } catch (error) { console.warn('Cloud order sync unavailable.', error); }
+  } catch (error) {
+    console.warn('Cloud order sync unavailable.', error);
+    const dashboardNotice = document.querySelector('.dashboard-note');
+    if (dashboardNotice) dashboardNotice.textContent = `Requests could not load: ${error.message || 'Connection unavailable'}. Please refresh or sign in again.`;
+    const dashboardBody = document.querySelector('[data-admin-orders]');
+    if (dashboardBody) dashboardBody.innerHTML = '<tr><td colspan="6">Requests are temporarily unavailable. Refresh this page to try again.</td></tr>';
+  }
 }
 
 // Supabase replaces the earlier browser-only sign-in handlers while retaining the local UI.
