@@ -155,5 +155,80 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   updateCombinedButton();
 });
-</script></body></html>
-
+</script>
+<style>.invoice-builder-form [hidden]{display:none!important}</style>
+<script>
+(() => {
+  const endpoint='/api/babysitting-quote';
+  const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+  const showTime=t=>{const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM');};
+  const displayDate=d=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
+  async function request(method, body) {
+    const client=await hhtSupabaseReady;
+    const {data}=await client.auth.getSession();
+    if(!data?.session?.access_token) throw new Error('Sign in as an administrator to continue.');
+    const opts={method,cache:'no-store',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'}};
+    if(method==='POST')opts.body=JSON.stringify(body);
+    const response=await fetch(endpoint,opts);
+    const dataOut=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(dataOut.error||'The quote tool is unavailable. Try again.');
+    return dataOut;
+  }
+  function openQuote() {
+    const d=document.createElement('dialog');
+    d.className='invoice-builder-dialog';
+    d.setAttribute('aria-labelledby','sitting-quote-heading');
+    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">New babysitting quote</h2><p>$15 per hour. Save 20% on two or more different dates.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit">Create quote</button></div><p>Creating a quote does not confirm a booking, send an invoice, or charge anyone.</p></form>';
+    const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]'), submit=form.querySelector('[type="submit"]');
+    let file='', quoteId='', version=0;
+    const clear=()=>{version++;preview.hidden=true;download.hidden=true;message.textContent='';file='';};
+    function renumber(){
+      const rows=[...sessions.children];
+      rows.forEach((row,i)=>{row.querySelector('legend').textContent='Session '+(i+1);row.querySelector('button').disabled=rows.length===1;});
+      add.disabled=rows.length>=31;
+    }
+    function append(focus){
+      clear();
+      const row=document.createElement('fieldset');
+      row.className='invoice-builder-grid';row.style.cssText='min-width:0;margin:0 0 1rem;padding:.8rem;border:1px solid #cfd2d8;border-radius:.65rem';
+      row.innerHTML='<legend>Session</legend><label class="invoice-wide">Date<input name="date" type="date" required></label><label>Start time<input name="start" type="time" required></label><label>End time<input name="end" type="time" required></label><button type="button" class="button button-secondary invoice-wide">Remove session</button>';
+      row.querySelector('button').onclick=()=>{row.remove();clear();renumber();add.focus();};
+      sessions.append(row);renumber();if(focus)row.querySelector('input').focus();
+    }
+    add.onclick=()=>append(true);
+    form.addEventListener('input',clear);
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();clear();
+      const rev=version;submit.disabled=true;
+      try {
+        const body={billTo:form.elements.billTo.value,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
+        const quote=await request('POST',body);
+        if(rev!==version||!d.open)return;
+        const lines=['HUSTLE HALL TRANSPORT','Babysitting quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.minutes*quote.rateCents/60)),'','Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
+        quoteId=quote.quoteId;file=lines.join('\n');
+        preview.replaceChildren();
+        for(const line of lines.filter(Boolean)){const p=document.createElement('p');p.textContent=line;preview.append(p);}
+        preview.hidden=false;download.hidden=false;
+      }catch(err){if(rev===version)message.textContent=err.message;}
+      finally{submit.disabled=false;}
+    });
+    download.onclick=()=>{
+      if(!file)return;
+      const url=URL.createObjectURL(new Blob([file],{type:'text/plain;charset=utf-8'}));
+      const a=document.createElement('a');a.href=url;a.download=quoteId+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+    d.querySelector('.invoice-dialog-close').onclick=()=>d.close();
+    d.addEventListener('close',()=>d.remove());
+    append(false);document.body.append(d);d.showModal();
+  }
+  document.addEventListener('DOMContentLoaded',async()=>{
+    const target=document.querySelector('.admin-filter-actions');
+    if(!target)return;
+    try{await request('GET');}catch{return;}
+    const button=document.createElement('button');
+    button.type='button';button.className='button button-secondary';button.textContent='New babysitting quote';
+    button.addEventListener('click',openQuote);target.append(button);
+  });
+})();
+</script>
+</body></html>
