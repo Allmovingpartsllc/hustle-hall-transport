@@ -38,7 +38,7 @@ function getQuote(body) {
   for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
   const count=new Set(rows.map(s=>s.date)).size;
   const subtotalCents=rows.reduce((sum,s)=>sum+s.minutes*(RATE/60),0);
-  const discountCents=count>=2?Math.round(subtotalCents/5):0;
+  const discountCents=count>=2?Math.round(subtotalCents*30/100):0;
   return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
 
