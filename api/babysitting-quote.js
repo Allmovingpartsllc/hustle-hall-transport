@@ -1,0 +1,56 @@
+'use strict';
+const {randomUUID}=require('node:crypto');
+const source='https://ucopmutxwsrgnudsyuhz.supabase.co';
+const apikey='sb_publishable_u4DgPycwqc7FCTjB6_0UYg_1Q5dcNaw';
+
+async function checkAdmin(req, fetcher=fetch) {
+  const authorization=req.headers.authorization;
+  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]{16,4096}$/.test(authorization)) return 401;
+  const headers={apikey,authorization};
+  const init={headers,signal:AbortSignal.timeout(4500),redirect:'error'};
+  const userResponse=await fetcher(source+'/auth/v1/user',init);
+  if(userResponse.status===401||userResponse.status===403) return 401;
+  if(!userResponse.ok) throw new Error('Login unavailable');
+  const user=await userResponse.json();
+  if(!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(user.id)) return 401;
+  const profileResponse=await fetcher(source+'/rest/v1/profiles?select=role&id=eq.'+user.id,init);
+  if(profileResponse.status===401||profileResponse.status===403) return 403;
+  if(!profileResponse.ok) throw new Error('Role check unavailable');
+  const rows=await profileResponse.json();
+  return Array.isArray(rows)&&rows.length===1&&rows[0].role==='admin'?200:403;
+}
+
+const RATE=1500;
+const minute=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):-1;
+function getQuote(body) {
+  if(!body||typeof body!=='object'||typeof body.billTo!=='string') throw new Error('Enter a name for the parent or payer.');
+  const billTo=body.billTo.trim();
+  if(!billTo||billTo.length>100||/[\r\n]/.test(billTo)) throw new Error('Enter a payer name of up to 100 characters.');
+  if(!Array.isArray(body.sessions)||body.sessions.length<1||body.sessions.length>31) throw new Error('Add between 1 and 31 sessions.');
+  const rows=body.sessions.map(session=>{
+    if(!session||typeof session.date!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(session.date)) throw new Error('Choose a valid date for each session.');
+    const date=new Date(session.date+'T00:00:00Z');
+    if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==session.date) throw new Error('Choose a valid date for each session.');
+    const start=minute(session.start), end=minute(session.end);
+    if(start<0||end<=start) throw new Error('Each session must end after it starts on the same date.');
+    return {date:session.date,start:session.start,end:session.end,minutes:end-start};
+  }).sort((a,b)=>(a.date+' '+a.start).localeCompare(b.date+' '+b.start));
+  for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
+  const count=new Set(rows.map(s=>s.date)).size;
+  const subtotalCents=rows.reduce((sum,s)=>sum+s.minutes*(RATE/60),0);
+  const discountCents=count>=2?Math.round(subtotalCents/5):0;
+  return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
+}
+
+async function handler(req,res) {
+  res.setHeader('Cache-Control','no-store');
+  if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed.'});}
+  let access;
+  try{access=await checkAdmin(req);}catch{return res.status(503).json({error:'Could not verify admin access. Try again.'});}
+  if(access!==200) return res.status(access).json({error:access===401?'Sign in again to continue.':'Only administrators can create babysitting quotes.'});
+  if(req.method==='GET')return res.status(200).json({allowed:true});
+  try{return res.status(200).json(getQuote(req.body));}catch(err){return res.status(400).json({error:err.message});}
+}
+module.exports=handler;
+module.exports.getQuote=getQuote;
+module.exports.checkAdmin=checkAdmin;
