@@ -67,6 +67,8 @@ module.exports = async function handler(req, res) {
       dueDate: invoice.dueDate || '',
       notes: invoice.notes || '',
       amount,
+      subtotal: Number(invoice.subtotal ?? amount),
+      discount: Number(invoice.discount ?? 0),
       lineItems,
       pickup: order.pickup || '',
       delivery: order.delivery || '',
