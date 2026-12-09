@@ -544,24 +544,125 @@ function renderAdmin() {
   document.dispatchEvent(new Event('hht:admin-rendered'));
 }
 document.querySelector('[data-admin-filter]')?.addEventListener('change', renderAdmin);
+
+function hhtCalendarEvents(order) {
+  const dayMs = 86400000;
+  function validDate(value) {
+    const s = String(value || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+    const ms = Date.parse(s + 'T00:00:00Z');
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === s ? s : '';
+  }
+  const validTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(value || '')) ? String(value) : '';
+  const clock = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const wall = ms => {
+    const p = Object.fromEntries(clock.formatToParts(ms).map(part=>[part.type,part.value]));
+    return Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');
+  };
+  function easternInstant(date,time) {
+    if (!validDate(date) || !validTime(time)) return NaN;
+    const target = Date.parse(date+'T'+time+':00Z');
+    // Select the first occurrence if a clock time repeats at the fall transition.
+    const guesses = [target-dayMs,target+dayMs].map(ms=>target+(ms-wall(ms)));
+    return Math.min(...guesses.filter(ms=>wall(ms)===target));
+  }
+  const events = [], issues = [];
+  const multi = order.service === 'ride' && order.rideType === 'multi';
+  const round = order.service === 'ride' && order.rideType === 'round';
+  const service = order.service === 'package' ? 'Package delivery' : 'Ride';
+  const entries = order.selectedDates || order.serviceDates || order.dates || [];
+  const rawDates = Array.isArray(entries) ? entries : String(entries).split(',').map(s=>s.trim()).filter(Boolean);
+  const overrides = new Map();
+  const days = new Set();
+  if (multi && rawDates.length) {
+    for (const entry of rawDates) {
+      const date = validDate(typeof entry === 'object' && entry ? entry.date : entry);
+      if (!date) { issues.push('One saved service date is invalid.'); continue; }
+      days.add(date);
+      if (entry && typeof entry === 'object') overrides.set(date,entry);
+    }
+  } else if (multi) {
+    const start = validDate(order.startDate), end = validDate(order.endDate || order.startDate);
+    const span = (Date.parse(end)-Date.parse(start))/dayMs;
+    if (start && end && span >= 0 && span < 366) {
+      for (let offset=0;offset<=span;offset++) days.add(new Date(Date.parse(start)+offset*dayMs).toISOString().slice(0,10));
+    } else {
+      issues.push('The saved date range is missing, invalid, or longer than a year.');
+    }
+  }
+  const byDate = Array.isArray(order.dailySchedule) ? order.dailySchedule : [];
+  byDate.forEach(row=>{ if (row && validDate(row.date)) overrides.set(row.date,row); });
+  const stopAddresses = Array.isArray(order.stops) ? order.stops.map(s=>s?.address).filter(Boolean) : [];
+  function push(date,time,leg,from,to,minutes) {
+    const start = easternInstant(date,time);
+    if (!Number.isFinite(start)) { issues.push((date || 'Undated') + ': ' + (leg==='return'?'return ':'') + 'pickup time missing or invalid.'); return; }
+    const duration = Number(minutes);
+    const title = service+(leg==='return'?' (return)':'')+' - '+(order.customerName || 'Customer');
+    const details = ['Order: '+order.id,'Pickup: '+(from||'Not provided'),'Drop-off: '+(to||'Not provided'),
+      leg!=='return' && stopAddresses.length ? 'Stops: '+stopAddresses.join(' → ') : '',
+      order.status ? 'Status: '+order.status : '',
+      order.multiRideDetails ? 'Schedule notes: '+order.multiRideDetails : '',
+      !Number.isFinite(duration)||duration<=0 ? 'Calendar end is a one-hour placeholder; ride duration was not saved.' : ''].filter(Boolean).join('\n');
+    events.push({date,time,leg,start,end:start+(Number.isFinite(duration)&&duration>0?duration:60)*60000,title,details,location:from||''});
+  }
+  if (multi) {
+    for (const date of [...days].sort()) {
+      const row = overrides.get(date) || {};
+      push(date,row.pickupTime || row.start || row.time || order.dailyStartTime || order.time,'outbound',order.pickup,order.delivery,order.outboundMinutes || order.minutes);
+      if (Number(order.ridesPerDay) === 2) push(date,row.returnTime || row.end || order.dailyEndTime,'return',order.delivery,order.pickup,order.returnMinutes || order.minutes);
+    }
+  } else {
+    push(order.date,order.time,'outbound',order.pickup,order.delivery,order.outboundMinutes || order.minutes);
+    if (round) push(order.returnDate,order.returnTime,'return',order.returnPickup || order.delivery,order.returnDestination || order.pickup,order.returnMinutes);
+  }
+  events.sort((a,b)=>a.start-b.start);
+  return {events,issues,multi,round};
+}
+
+function hhtCalendarStamp(ms) {
+  return new Date(ms).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+}
+function hhtGoogleCalendarUrl(event) {
+  const params = new URLSearchParams({action:'TEMPLATE',text:event.title,details:event.details,location:event.location,
+    dates:hhtCalendarStamp(event.start)+'/'+hhtCalendarStamp(event.end),ctz:'America/New_York'});
+  return 'https://calendar.google.com/calendar/render?'+params.toString();
+}
+function hhtCalendarFile(orderId,events,now=Date.now()) {
+  const esc = value=>String(value ?? '').replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
+  const encoder=new TextEncoder();
+  const fold = line=>{
+    let output='', width=0;
+    for(const character of line) {
+      const size=encoder.encode(character).length;
+      if(width+size>75){output+='\r\n ';width=1;}
+      output+=character;width+=size;
+    }
+    return output;
+  };
+  const stamp=hhtCalendarStamp(now);
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Hustle Hall Transport//Booking Calendar//EN','CALSCALE:GREGORIAN',
+    ...events.flatMap(e=>['BEGIN:VEVENT','UID:'+encodeURIComponent(String(orderId))+'-'+e.date+'-'+e.leg+'@hustlehall.allmovingparts.com',
+      'DTSTAMP:'+stamp,'DTSTART:'+hhtCalendarStamp(e.start),'DTEND:'+hhtCalendarStamp(e.end),'SUMMARY:'+esc(e.title),
+      'DESCRIPTION:'+esc(e.details),'LOCATION:'+esc(e.location),'END:VEVENT']),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
+}
+function hhtCalendarControls(order,schedule) {
+  const {events,issues,multi,round}=schedule;
+  const warning=issues.length?' <p role="status">'+escapePortalText(issues.join(' ')+' No event will be added for a missing time.')+'</p>':'';
+  const cancelled=['Cancelled','Rejected'].includes(order.status);
+  if (cancelled) return '';
+  const link=(event,label)=>'<a class="button button-primary" target="_blank" rel="noopener noreferrer" href="'+escapePortalText(hhtGoogleCalendarUrl(event))+'">'+escapePortalText(label)+'</a>';
+  if (!multi&&!round) return (events.length?link(events[0],'Add to Google Calendar'):'')+warning;
+  const pretty = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  return '<section class="order-calendar-schedule"><h3>Booking calendar (Eastern time)</h3>'+warning+
+    (events.length?'<button type="button" class="button button-primary" data-download-order-calendar>Download all '+events.length+' calendar events</button><p>On a computer, import the file into <a href="https://support.google.com/calendar/answer/37118?hl=en" target="_blank" rel="noopener noreferrer">Google Calendar</a>. On a phone, open an event below and tap Save in Google Calendar.</p>'+
+      (order.multiRideDetails?'<p>Check the schedule notes before adding these events. The calendar uses the saved pickup times.</p>':'')+
+      '<details><summary>Open individual events in Google Calendar</summary><ul>'+events.map(e=>'<li>'+link(e,pretty.format(e.start)+(e.leg==='return'?' · Return':' · Pickup'))+'</li>').join('')+'</ul></details>':'')+'</section>';
+}
+
 function openAdminOrderDetails(order) {
   const mapsLink = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`;
-  const formatCalendarTime = (date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('') + 'T' + [String(date.getHours()).padStart(2, '0'), String(date.getMinutes()).padStart(2, '0'), '00'].join('');
-  const calendarLink = () => {
-    const title = `${order.service === 'package' ? 'Package delivery' : 'Ride'} - ${order.customerName || 'Customer'}`;
-    const details = [`Order: ${order.id}`, `Customer: ${order.customerName || 'Not provided'}`, `Phone: ${order.phone || 'Not provided'}`, `Pickup: ${order.pickup || 'Not provided'}`, `Delivery: ${order.delivery || 'Not provided'}`, `Status: ${order.status || 'Requested'}`].join('\n');
-    const params = new URLSearchParams({ action: 'TEMPLATE', text: title, details, location: order.pickup || order.delivery || '' });
-    if (order.date) {
-      const start = new Date(`${order.date}T${order.time || '09:00'}:00`);
-      if (!Number.isNaN(start.getTime())) {
-        const end = new Date(start.getTime() + (order.minutes ? Number(order.minutes) : 60) * 60000);
-        params.set('dates', `${formatCalendarTime(start)}/${formatCalendarTime(end)}`);
-        params.set('ctz', 'America/New_York');
-      }
-    }
-    return `https://calendar.google.com/calendar/render?${params.toString()}`;
-  };
   const isSitting = order.service === 'babysitting';
+  const calendarSchedule = isSitting ? null : hhtCalendarEvents(order);
   const dates = isSitting && Array.isArray(order.sessions) && order.sessions.length ? order.sessions : [{date:order.date,start:order.time,end:order.endTime}];
   const fields = isSitting ? [
     ['Order number', order.id], ['Service', 'Babysitting'], ['Status', order.status], ['Payer', order.customerName],
@@ -600,7 +701,15 @@ function openAdminOrderDetails(order) {
     const mapText = label === 'Pickup address' || label === 'Return pickup' ? 'Open pickup in Google Maps ↗' : 'Open drop-off in Google Maps ↗';
     const content = isAddress && value ? `<a class="address-map-link" href="${mapsLink(value)}" target="_blank" rel="noopener noreferrer" aria-label="${mapText}">${escapePortalText(value)}<small>${mapText}</small></a>` : escapePortalText(value);
     return `<div><span>${escapePortalText(label)}</span><strong>${content}</strong></div>`;
-  }).join('')}</div>${order.deliveryProof ? `<section class="delivery-proof"><h3>Proof of delivery</h3><p><strong>Signed by:</strong> ${escapePortalText(order.deliveryProof.signedBy || 'Not recorded')}</p>${order.deliveryProof.photo ? `<img src="${order.deliveryProof.photo}" alt="Delivery proof photo for ${escapePortalText(order.id)}">` : ''}${order.deliveryProof.signature ? `<img class="delivery-signature" src="${order.deliveryProof.signature}" alt="Customer signature">` : ''}</section>` : ''}<div class="order-details-actions">${isSitting?'<p>Use Create invoice on this order’s dashboard row, or select it with another order for a combined invoice.</p>':`<a class="button button-primary" href="${calendarLink()}" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a><button type="button" class="button button-primary" data-edit-invoice>Edit invoice</button><button type="button" class="button button-secondary" data-combine-invoices>${order.combinedInvoice ? 'Update Combined Invoice' : 'Combine Invoices'}</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a>`}<button type="button" class="button button-secondary" data-close-order-details>Close</button></div>`;
+  }).join('')}</div>${order.deliveryProof ? `<section class="delivery-proof"><h3>Proof of delivery</h3><p><strong>Signed by:</strong> ${escapePortalText(order.deliveryProof.signedBy || 'Not recorded')}</p>${order.deliveryProof.photo ? `<img src="${order.deliveryProof.photo}" alt="Delivery proof photo for ${escapePortalText(order.id)}">` : ''}${order.deliveryProof.signature ? `<img class="delivery-signature" src="${order.deliveryProof.signature}" alt="Customer signature">` : ''}</section>` : ''}<div class="order-details-actions">${isSitting?'<p>Use Create invoice on this order’s dashboard row, or select it with another order for a combined invoice.</p>':`${hhtCalendarControls(order,calendarSchedule)}<button type="button" class="button button-primary" data-edit-invoice>Edit invoice</button><button type="button" class="button button-secondary" data-combine-invoices>${order.combinedInvoice ? 'Update Combined Invoice' : 'Combine Invoices'}</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a>`}<button type="button" class="button button-secondary" data-close-order-details>Close</button></div>`;
+  dialog.querySelector('[data-download-order-calendar]')?.addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([hhtCalendarFile(order.id,calendarSchedule.events)],{type:'text/calendar;charset=utf-8'}));
+    const file = document.createElement('a');
+    file.href = url;
+    file.download = 'Hustle-Hall-'+String(order.id).replace(/[^a-z0-9-]/gi,'-')+'.ics';
+    document.body.append(file);file.click();file.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  });
   document.body.append(dialog);
   const close = () => dialog.close();
   dialog.querySelector('.order-details-close').addEventListener('click', close);
