@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Dashboard | Hustle Hall Transport</title><link rel="stylesheet" href="style.css?v=ux-2"><script src="app.js?v=admin-repair-20261201" defer></script><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Dashboard | Hustle Hall Transport</title><link rel="stylesheet" href="style.css?v=booking-buttons-20261209"><script src="app.js?v=booking-fix-20261209" defer></script><style>
 .admin-invoice-action{display:block;margin:.45rem 0 .2rem;padding:.45rem .65rem;border:1px solid #e82d7c;border-radius:.5rem;background:transparent;color:#e82d7c;font:inherit;font-size:.82rem;font-weight:800;cursor:pointer}.admin-invoice-action:hover{background:#fff0f6}.admin-invoice-help{font-size:.8rem;color:#666;max-width:290px}.admin-invoice-select{display:flex;align-items:center;gap:.4rem;margin:.45rem 0;font-size:.8rem;font-weight:800}.admin-invoice-select input{width:1rem;height:1rem;accent-color:#e82d7c}.combined-invoice-action{white-space:nowrap}.invoice-line-preview{margin:.8rem 0;padding:.8rem;border:1px solid #ddd;border-radius:.65rem;max-height:220px;overflow:auto}.invoice-line-preview article{display:grid;grid-template-columns:1fr auto;gap:.5rem;padding:.45rem 0;border-bottom:1px solid #eee}.invoice-line-preview article:last-child{border-bottom:0}.invoice-line-preview small{display:block;color:#666;margin-top:.2rem}.invoice-builder-dialog{width:min(720px,calc(100% - 2rem));max-height:calc(100vh - 2rem);border:0;border-radius:1rem;padding:0;box-shadow:0 24px 80px rgba(0,0,0,.28)}.invoice-builder-dialog::backdrop{background:rgba(0,0,0,.65)}.invoice-builder-form{padding:1.4rem}.invoice-builder-header{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}.invoice-builder-header h2{margin:.15rem 0}.invoice-builder-header p{margin:0}.invoice-dialog-close{border:0;background:transparent;font-size:2rem;cursor:pointer;line-height:1}.invoice-builder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem}.invoice-builder-grid label{display:grid;gap:.35rem;font-weight:700}.invoice-builder-grid input,.invoice-builder-grid textarea{width:100%;box-sizing:border-box;padding:.75rem;border:1px solid #cfd2d8;border-radius:.55rem;font:inherit}.invoice-wide{grid-column:1/-1}.money-input{display:flex;align-items:center;gap:.35rem;border:1px solid #cfd2d8;border-radius:.55rem;padding-left:.7rem}.money-input input{border:0;padding-left:0;outline:0}.invoice-builder-summary{margin:1rem 0;padding:.9rem;border-radius:.75rem;background:#f6f6f8;font-size:.9rem}.invoice-builder-summary p{margin:.3rem 0}.invoice-builder-message{min-height:1.2rem;color:#a00;font-weight:700}.invoice-builder-actions{display:flex;justify-content:flex-end;gap:.7rem}@media(max-width:700px){
 .invoice-builder-grid{grid-template-columns:1fr}.invoice-wide{grid-column:auto}
 .admin-filter-actions{display:grid;grid-template-columns:1fr;gap:.65rem}.admin-filter-actions .button,.admin-filter-actions label,.combined-invoice-action{width:100%}
@@ -178,14 +178,15 @@ document.addEventListener('DOMContentLoaded', function(){
     if(!response.ok)throw new Error(dataOut.error||'The quote tool is unavailable. Try again.');
     return dataOut;
   }
-  function openQuote(booking=false) {
+  function openQuote() {
     const d=document.createElement('dialog');
     d.className='invoice-builder-dialog';
     d.setAttribute('aria-labelledby','sitting-quote-heading');
-    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">New babysitting quote</h2><p>$15 per hour. Save 30% on two or more different dates. Only administrators can create quotes.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit">Create quote</button></div><p>Creating a quote does not confirm a booking, send an invoice, or charge anyone.</p></form>';
-    const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]'), submit=form.querySelector('[type="submit"]');
+    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">Book babysitting</h2><p>$15 per hour. Eligible combined ride and babysitting invoices get 20% off.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit" value="save">Save bookings</button><button class="button button-secondary" type="submit" value="quote">Preview quote</button></div><p>Saving adds each session to the admin dashboard for invoicing. It does not send an invoice or collect payment.</p></form>';
+    const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]');
     let file='', quoteId='', version=0;
-    if(booking){d.querySelector('h2').textContent='Book babysitting';d.querySelector('.invoice-builder-header p').textContent='$15 per hour. Combine with eligible rides for 20% off. Sessions are saved as actual bookings.';submit.textContent='Save bookings';form.lastElementChild.textContent='Each session is saved separately. No payment is collected until an invoice is paid.';}
+    const requestId=crypto.randomUUID();
+    const buttons=[...form.querySelectorAll('[type="submit"]')];
     const clear=()=>{version++;preview.hidden=true;download.hidden=true;message.textContent='';file='';};
     function renumber(){
       const rows=[...sessions.children];
@@ -204,25 +205,34 @@ document.addEventListener('DOMContentLoaded', function(){
     form.addEventListener('input',clear);
     form.addEventListener('submit',async e=>{
       e.preventDefault();clear();
-      const rev=version;submit.disabled=true;
+      const rev=version, booking=e.submitter?.value!=='quote';buttons.forEach(b=>b.disabled=true);
       try {
         const body={billTo:form.elements.billTo.value,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
+        if(booking) {
+          const result=await request('POST',{...body,action:'save_bookings',requestId});
+          if(!Array.isArray(result.entries)||result.entries.length!==body.sessions.length)throw new Error('The booking save could not be confirmed. Try Save bookings again.');
+          const ids=new Set(result.entries.map(entry=>entry.id));
+          try {
+            saveOrders([...result.entries,...readOrders().filter(order=>!ids.has(order.id))]);
+            const filter=document.querySelector('[data-admin-filter]');
+            if(filter)filter.value='all';
+            renderAdmin();
+          } catch {
+            message.textContent='Bookings saved. Refresh the dashboard to see them.';
+            return;
+          }
+          if(d.open)d.close();
+          return;
+        }
         const quote=await request('POST',body);
         if(rev!==version||!d.open)return;
-        if(booking){
-          const client=await hhtSupabaseReady;const {data:{user},error:authError}=await client.auth.getUser();if(authError||!user)throw new Error('Sign in again.');
-          const {data:profile,error:roleError}=await client.from('profiles').select('role').eq('id',user.id).single();if(roleError||profile?.role!=='admin')throw new Error('Administrator access required.');
-          const entries=quote.rows.map(row=>({id:'HHT-SIT-'+crypto.randomUUID(),service:'babysitting',status:'Accepted',customerName:quote.billTo,date:row.date,time:row.start,endTime:row.end,minutes:row.minutes,total:Math.round(row.minutes*quote.rateCents/60)/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:user.id}));
-          const {error}=await client.from('orders').insert(entries.map(order=>({id:order.id,user_id:user.id,service:order.service,status:order.status,total:order.total,payload:order})));if(error)throw error;
-          saveOrders([...entries,...readOrders()]);renderAdmin();d.close();return;
-        }
         const lines=['HUSTLE HALL TRANSPORT','Babysitting quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.minutes*quote.rateCents/60)),'','Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
         quoteId=quote.quoteId;file=lines.join('\n');
         preview.replaceChildren();
         for(const line of lines.filter(Boolean)){const p=document.createElement('p');p.textContent=line;preview.append(p);}
         preview.hidden=false;download.hidden=false;
       }catch(err){if(rev===version)message.textContent=err.message;}
-      finally{submit.disabled=false;}
+      finally{buttons.forEach(b=>b.disabled=false);}
     });
     download.onclick=()=>{
       if(!file)return;
@@ -235,308 +245,12 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   document.addEventListener('DOMContentLoaded',async()=>{
     const target=document.querySelector('.admin-filter-actions');
-    if(!target)return;
+    if(!target||target.querySelector('[data-book-babysitting]'))return;
     try{await request('GET');}catch{return;}
-    const button=document.createElement('button');
-    button.type='button';button.className='button button-secondary';button.textContent='New babysitting quote';
-    button.addEventListener('click',()=>openQuote());target.append(button);
-    const book=document.createElement('button');book.type='button';book.className='button button-primary';book.textContent='Book babysitting';book.addEventListener('click',()=>openQuote(true));target.append(book);
-  });
-})();
-</script>
-</body></html>
-+subtotal.toFixed(2)+'</p><p>Combined discount: −</strong> $'+total.toFixed(2)+'</p><p>All selected rides will be marked <strong>Invoice sent</strong> and cannot be added to another invoice.</p></div>'+
-      '<p class="invoice-builder-message" data-invoice-message aria-live="polite"></p><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-cancel-invoice>Cancel</button><button type="submit" class="button button-primary">Save & open combined invoice</button></div></form>';
-    document.body.append(dialog);function close(){dialog.close()}dialog.querySelector('.invoice-dialog-close').addEventListener('click',close);dialog.querySelector('[data-cancel-invoice]').addEventListener('click',close);dialog.addEventListener('close',function(){dialog.remove()});
-    dialog.querySelector('form').addEventListener('submit',async function(e){e.preventDefault();var form=e.currentTarget,submit=form.querySelector('[type="submit"]'),msg=form.querySelector('[data-invoice-message]'),data=Object.fromEntries(new FormData(form));
-      var lineItems=orders.map(function(o){return {orderId:o.id,customerName:o.customerName||'',description:'Ride transportation',serviceDate:o.date||'',pickup:o.pickup||'',delivery:o.delivery||'',amount:Number(Number(o.total||0).toFixed(2))}});
-      var amount=Number(lineItems.reduce(function(sum,x){return sum+x.amount},0).toFixed(2));if(amount<.5){msg.textContent='The selected rides do not have a billable total.';return}
-      submit.disabled=true;submit.textContent='Saving combined invoice…';msg.textContent='';
-      var inv={number:data.number.trim(),token:token(),billTo:data.billTo.trim(),description:data.description.trim(),amount:amount,serviceDate:firstDate,dueDate:data.dueDate,notes:data.notes.trim(),issuedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'Open',relatedOrderIds:orders.map(function(o){return o.id}),lineItems:lineItems};
-      try{var saved=await saveCombinedInvoice(orders,inv),target=invoiceUrl(saved);selected.clear();close();window.open(target,'_blank','noopener');setTimeout(function(){if(typeof renderAdmin==='function')renderAdmin();decorate();updateCombinedButton()},120)}catch(error){msg.textContent=error.message||'The combined invoice could not be saved.';submit.disabled=false;submit.textContent='Save & open combined invoice'}
-    });
-    dialog.showModal();
-  }
-
-
-  function billNorm(v){return String(v||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,' ')}
-  function billEligible(o){return o&&['ride','babysitting'].includes(o.service)&&!invoiceLocked(o)&&!['Paid','Cancelled','Rejected','Pending Approval'].includes(o.paymentStatus)&&!['Cancelled','Rejected','Pending Approval'].includes(o.status)&&!o.quotePending&&Number(o.total)>0}
-  function billGroups(){try{return JSON.parse(localStorage.getItem('hhtGroups')||'[]')}catch(e){return []}}
-  function billSave(g){localStorage.setItem('hhtGroups',JSON.stringify(g))}
-  function billRides(group){var names=group.riders.map(billNorm);return readOrders().filter(function(o){return billEligible(o)&&names.includes(billNorm(o.customerName))})}
-  function billModal(){
-    var d=document.createElement('dialog');d.className='invoice-builder-dialog';
-    d.innerHTML='<div class="invoice-builder-form"><div class="invoice-builder-header"><div><h2>Billing Groups</h2><p>Group riders under one responsible payer.</p></div><button type="button" data-close>×</button></div><div data-groups></div><form data-add-group class="invoice-builder-grid"><label class="invoice-wide">Group name<input name="name" required></label><label class="invoice-wide">Responsible payer<input name="payer" required></label><label class="invoice-wide">Rider full names, one per line<textarea name="riders" rows="4"></textarea></label><label>Billing cycle<select name="cycle"><option>On demand</option><option>Weekly</option><option>Monthly</option></select></label><button type="submit" class="button button-primary">Save group</button></form><p class="admin-invoice-help">Groups are saved in this browser. Invoices are created only after your approval.</p></div>';
-    document.body.append(d);var form=d.querySelector('form'),editId='';
-    function render(){d.querySelector('[data-groups]').innerHTML=billGroups().map(function(g){var rides=billRides(g);return '<article class="invoice-builder-summary"><strong>'+esc(g.name)+'</strong><p>Bill to: '+esc(g.payer)+' · '+esc(g.cycle)+'</p><p>'+esc(g.riders.join(', '))+'</p><p>'+rides.length+' uninvoiced rides</p><button type="button" class="button button-secondary" data-edit="'+esc(g.id)+'">Edit</button> <button type="button" class="button button-primary" data-group-invoice="'+esc(g.id)+'" '+(!rides.length?'disabled':'')+'>Review invoice</button></article>'}).join('')||'<p>No groups yet.</p>'}
-    form.addEventListener('submit',function(e){e.preventDefault();var values=Object.fromEntries(new FormData(form)),groups=billGroups(),g=groups.find(function(x){return x.id===editId});if(!g){g={id:'BG'+Date.now()};groups.push(g)}g.name=values.name.trim();g.payer=values.payer.trim();g.cycle=values.cycle;g.riders=values.riders.split(/\r?\n/).map(function(x){return x.trim()}).filter(Boolean);billSave(groups);editId='';form.reset();render()});
-    d.addEventListener('click',function(e){var edit=e.target.closest('[data-edit]'),invoice=e.target.closest('[data-group-invoice]');if(edit){var g=billGroups().find(function(x){return x.id===edit.dataset.edit});if(!g)return;editId=g.id;form.elements.name.value=g.name;form.elements.payer.value=g.payer;form.elements.riders.value=g.riders.join('\n');form.elements.cycle.value=g.cycle;form.scrollIntoView()}if(invoice){var g=billGroups().find(function(x){return x.id===invoice.dataset.groupInvoice});if(!g)return;var rides=billRides(g);if(!rides.length)return;d.close();openCombinedBuilder(rides,g.payer)}});
-    d.querySelector('[data-close]').onclick=function(){d.close()};d.addEventListener('close',function(){d.remove()});render();d.showModal();
-  }
-  function updateCombinedButton(){
-    var b=document.querySelector('[data-combined-invoice]');if(!b)return;
-    var n=selected.size;b.disabled=n<2;b.textContent=n<2?'Combine bookings into invoice':'Create combined invoice ('+n+')';
-  }
-  function decorate(){
-    var orders=readOrders();
-    Array.from(selected).forEach(function(id){var o=orders.find(function(x){return x.id===id});if(!o||invoiceLocked(o))selected.delete(id)});
-    body.querySelectorAll('tr').forEach(function(row){
-      var link=row.querySelector('a[href^="receipt.html?id="]'),cell=row.lastElementChild;if(!link||!cell)return;
-      var u=new URL(link.href,location.href),id=u.searchParams.get('id'),order=orders.find(function(x){return x.id===id});if(!order||!['ride','babysitting'].includes(order.service))return;
-      if(!cell.querySelector('[data-create-invoice]')){
-        var b=document.createElement('button');b.type='button';b.className='admin-invoice-action';b.dataset.createInvoice=order.id;b.textContent=invoiceLocked(order)?'View invoice':'Create invoice';cell.insertBefore(b,cell.querySelector('.order-request-time')||null)
-      }
-      if(!cell.querySelector('[data-invoice-select]')){
-        var label=document.createElement('label');label.className='admin-invoice-select';
-        if(!billEligible(order)){label.innerHTML='<input type="checkbox" disabled> Unavailable for combined invoice';}
-        else{label.innerHTML='<input type="checkbox" data-invoice-select="'+esc(order.id)+'" '+(selected.has(order.id)?'checked':'')+'> Select for combined invoice';}
-        cell.insertBefore(label,cell.firstChild);
-      }
-    });updateCombinedButton()
-  }
-  body.addEventListener('change',function(e){var box=e.target.closest('[data-invoice-select]');if(!box)return;if(box.checked)selected.add(box.dataset.invoiceSelect);else selected.delete(box.dataset.invoiceSelect);updateCombinedButton()});
-  body.addEventListener('click',function(e){var b=e.target.closest('[data-create-invoice]');if(!b)return;var order=readOrders().find(function(x){return x.id===b.dataset.createInvoice});if(!order)return;if(invoiceLocked(order)){var target=invoiceUrl(order);if(target)window.open(target,'_blank','noopener');return}openBuilder(order)});
-  document.addEventListener('hht:admin-rendered',decorate);decorate();
-  var controls=document.querySelector('.admin-filter-actions');
-  if(controls&&!controls.querySelector('[data-combined-invoice]')){
-    var combine=document.createElement('button');combine.type='button';combine.className='button button-primary combined-invoice-action';combine.dataset.combinedInvoice='';combine.disabled=true;combine.textContent='Combine bookings into invoice';
-    combine.addEventListener('click',function(){var orders=readOrders().filter(function(o){return selected.has(o.id)&&billEligible(o)});if(orders.length>=2)openCombinedBuilder(orders)});
-    controls.append(combine);
-    var groupsButton=document.createElement('button');groupsButton.type='button';groupsButton.className='button button-secondary';groupsButton.textContent='Billing Groups';groupsButton.addEventListener('click',billModal);controls.append(groupsButton);
-    var h=document.createElement('span');h.className='admin-invoice-help';h.dataset.newInvoiceHelp='';h.textContent='Select two or more eligible ride or babysitting bookings to create one itemized invoice.';controls.append(h)
-  }
-  updateCombinedButton();
-});
-</script>
-<style>.invoice-builder-form [hidden]{display:none!important}</style>
-<script>
-(() => {
-  const endpoint='/api/babysitting-quote';
-  const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
-  const showTime=t=>{const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM');};
-  const displayDate=d=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
-  async function request(method, body) {
-    const client=await hhtSupabaseReady;
-    const {data}=await client.auth.getSession();
-    if(!data?.session?.access_token) throw new Error('Sign in as an administrator to continue.');
-    const opts={method,cache:'no-store',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'}};
-    if(method==='POST')opts.body=JSON.stringify(body);
-    const response=await fetch(endpoint,opts);
-    const dataOut=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(dataOut.error||'The quote tool is unavailable. Try again.');
-    return dataOut;
-  }
-  function openQuote(booking=false) {
-    const d=document.createElement('dialog');
-    d.className='invoice-builder-dialog';
-    d.setAttribute('aria-labelledby','sitting-quote-heading');
-    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">New babysitting quote</h2><p>$15 per hour. Save 30% on two or more different dates. Only administrators can create quotes.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit">Create quote</button></div><p>Creating a quote does not confirm a booking, send an invoice, or charge anyone.</p></form>';
-    const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]'), submit=form.querySelector('[type="submit"]');
-    let file='', quoteId='', version=0;
-    if(booking){d.querySelector('h2').textContent='Book babysitting';d.querySelector('.invoice-builder-header p').textContent='$15 per hour. Combine with eligible rides for 20% off. Sessions are saved as actual bookings.';submit.textContent='Save bookings';form.lastElementChild.textContent='Each session is saved separately. No payment is collected until an invoice is paid.';}
-    const clear=()=>{version++;preview.hidden=true;download.hidden=true;message.textContent='';file='';};
-    function renumber(){
-      const rows=[...sessions.children];
-      rows.forEach((row,i)=>{row.querySelector('legend').textContent='Session '+(i+1);row.querySelector('button').disabled=rows.length===1;});
-      add.disabled=rows.length>=31;
-    }
-    function append(focus){
-      clear();
-      const row=document.createElement('fieldset');
-      row.className='invoice-builder-grid';row.style.cssText='min-width:0;margin:0 0 1rem;padding:.8rem;border:1px solid #cfd2d8;border-radius:.65rem';
-      row.innerHTML='<legend>Session</legend><label class="invoice-wide">Date<input name="date" type="date" required></label><label>Start time<input name="start" type="time" required></label><label>End time<input name="end" type="time" required></label><button type="button" class="button button-secondary invoice-wide">Remove session</button>';
-      row.querySelector('button').onclick=()=>{row.remove();clear();renumber();add.focus();};
-      sessions.append(row);renumber();if(focus)row.querySelector('input').focus();
-    }
-    add.onclick=()=>append(true);
-    form.addEventListener('input',clear);
-    form.addEventListener('submit',async e=>{
-      e.preventDefault();clear();
-      const rev=version;submit.disabled=true;
-      try {
-        const body={billTo:form.elements.billTo.value,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
-        const quote=await request('POST',body);
-        if(rev!==version||!d.open)return;
-        if(booking){
-          const client=await hhtSupabaseReady;const {data:{user},error:authError}=await client.auth.getUser();if(authError||!user)throw new Error('Sign in again.');
-          const {data:profile,error:roleError}=await client.from('profiles').select('role').eq('id',user.id).single();if(roleError||profile?.role!=='admin')throw new Error('Administrator access required.');
-          const entries=quote.rows.map(row=>({id:'HHT-SIT-'+crypto.randomUUID(),service:'babysitting',status:'Accepted',customerName:quote.billTo,date:row.date,time:row.start,endTime:row.end,minutes:row.minutes,total:Math.round(row.minutes*quote.rateCents/60)/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:user.id}));
-          const {error}=await client.from('orders').insert(entries.map(order=>({id:order.id,user_id:user.id,service:order.service,status:order.status,total:order.total,payload:order})));if(error)throw error;
-          saveOrders([...entries,...readOrders()]);renderAdmin();d.close();return;
-        }
-        const lines=['HUSTLE HALL TRANSPORT','Babysitting quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.minutes*quote.rateCents/60)),'','Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
-        quoteId=quote.quoteId;file=lines.join('\n');
-        preview.replaceChildren();
-        for(const line of lines.filter(Boolean)){const p=document.createElement('p');p.textContent=line;preview.append(p);}
-        preview.hidden=false;download.hidden=false;
-      }catch(err){if(rev===version)message.textContent=err.message;}
-      finally{submit.disabled=false;}
-    });
-    download.onclick=()=>{
-      if(!file)return;
-      const url=URL.createObjectURL(new Blob([file],{type:'text/plain;charset=utf-8'}));
-      const a=document.createElement('a');a.href=url;a.download=quoteId+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    };
-    d.querySelector('.invoice-dialog-close').onclick=()=>d.close();
-    d.addEventListener('close',()=>d.remove());
-    append(false);document.body.append(d);d.showModal();
-  }
-  document.addEventListener('DOMContentLoaded',async()=>{
-    const target=document.querySelector('.admin-filter-actions');
-    if(!target)return;
-    try{await request('GET');}catch{return;}
-    const button=document.createElement('button');
-    button.type='button';button.className='button button-secondary';button.textContent='New babysitting quote';
-    button.addEventListener('click',()=>openQuote());target.append(button);
-    const book=document.createElement('button');book.type='button';book.className='button button-primary';book.textContent='Book babysitting';book.addEventListener('click',()=>openQuote(true));target.append(book);
-  });
-})();
-</script>
-</body></html>
-+discount.toFixed(2)+'</p><p><strong>Total due:</strong> $'+total.toFixed(2)+'</p><p>All selected rides will be marked <strong>Invoice sent</strong> and cannot be added to another invoice.</p></div>'+
-      '<p class="invoice-builder-message" data-invoice-message aria-live="polite"></p><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-cancel-invoice>Cancel</button><button type="submit" class="button button-primary">Save & open combined invoice</button></div></form>';
-    document.body.append(dialog);function close(){dialog.close()}dialog.querySelector('.invoice-dialog-close').addEventListener('click',close);dialog.querySelector('[data-cancel-invoice]').addEventListener('click',close);dialog.addEventListener('close',function(){dialog.remove()});
-    dialog.querySelector('form').addEventListener('submit',async function(e){e.preventDefault();var form=e.currentTarget,submit=form.querySelector('[type="submit"]'),msg=form.querySelector('[data-invoice-message]'),data=Object.fromEntries(new FormData(form));
-      var lineItems=orders.map(function(o){return {orderId:o.id,customerName:o.customerName||'',description:'Ride transportation',serviceDate:o.date||'',pickup:o.pickup||'',delivery:o.delivery||'',amount:Number(Number(o.total||0).toFixed(2))}});
-      var amount=Number(lineItems.reduce(function(sum,x){return sum+x.amount},0).toFixed(2));if(amount<.5){msg.textContent='The selected rides do not have a billable total.';return}
-      submit.disabled=true;submit.textContent='Saving combined invoice…';msg.textContent='';
-      var inv={number:data.number.trim(),token:token(),billTo:data.billTo.trim(),description:data.description.trim(),amount:amount,serviceDate:firstDate,dueDate:data.dueDate,notes:data.notes.trim(),issuedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'Open',relatedOrderIds:orders.map(function(o){return o.id}),lineItems:lineItems};
-      try{var saved=await saveCombinedInvoice(orders,inv),target=invoiceUrl(saved);selected.clear();close();window.open(target,'_blank','noopener');setTimeout(function(){if(typeof renderAdmin==='function')renderAdmin();decorate();updateCombinedButton()},120)}catch(error){msg.textContent=error.message||'The combined invoice could not be saved.';submit.disabled=false;submit.textContent='Save & open combined invoice'}
-    });
-    dialog.showModal();
-  }
-
-
-  function billNorm(v){return String(v||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,' ')}
-  function billEligible(o){return o&&['ride','babysitting'].includes(o.service)&&!invoiceLocked(o)&&!['Paid','Cancelled','Rejected','Pending Approval'].includes(o.paymentStatus)&&!['Cancelled','Rejected','Pending Approval'].includes(o.status)&&!o.quotePending&&Number(o.total)>0}
-  function billGroups(){try{return JSON.parse(localStorage.getItem('hhtGroups')||'[]')}catch(e){return []}}
-  function billSave(g){localStorage.setItem('hhtGroups',JSON.stringify(g))}
-  function billRides(group){var names=group.riders.map(billNorm);return readOrders().filter(function(o){return billEligible(o)&&names.includes(billNorm(o.customerName))})}
-  function billModal(){
-    var d=document.createElement('dialog');d.className='invoice-builder-dialog';
-    d.innerHTML='<div class="invoice-builder-form"><div class="invoice-builder-header"><div><h2>Billing Groups</h2><p>Group riders under one responsible payer.</p></div><button type="button" data-close>×</button></div><div data-groups></div><form data-add-group class="invoice-builder-grid"><label class="invoice-wide">Group name<input name="name" required></label><label class="invoice-wide">Responsible payer<input name="payer" required></label><label class="invoice-wide">Rider full names, one per line<textarea name="riders" rows="4"></textarea></label><label>Billing cycle<select name="cycle"><option>On demand</option><option>Weekly</option><option>Monthly</option></select></label><button type="submit" class="button button-primary">Save group</button></form><p class="admin-invoice-help">Groups are saved in this browser. Invoices are created only after your approval.</p></div>';
-    document.body.append(d);var form=d.querySelector('form'),editId='';
-    function render(){d.querySelector('[data-groups]').innerHTML=billGroups().map(function(g){var rides=billRides(g);return '<article class="invoice-builder-summary"><strong>'+esc(g.name)+'</strong><p>Bill to: '+esc(g.payer)+' · '+esc(g.cycle)+'</p><p>'+esc(g.riders.join(', '))+'</p><p>'+rides.length+' uninvoiced rides</p><button type="button" class="button button-secondary" data-edit="'+esc(g.id)+'">Edit</button> <button type="button" class="button button-primary" data-group-invoice="'+esc(g.id)+'" '+(!rides.length?'disabled':'')+'>Review invoice</button></article>'}).join('')||'<p>No groups yet.</p>'}
-    form.addEventListener('submit',function(e){e.preventDefault();var values=Object.fromEntries(new FormData(form)),groups=billGroups(),g=groups.find(function(x){return x.id===editId});if(!g){g={id:'BG'+Date.now()};groups.push(g)}g.name=values.name.trim();g.payer=values.payer.trim();g.cycle=values.cycle;g.riders=values.riders.split(/\r?\n/).map(function(x){return x.trim()}).filter(Boolean);billSave(groups);editId='';form.reset();render()});
-    d.addEventListener('click',function(e){var edit=e.target.closest('[data-edit]'),invoice=e.target.closest('[data-group-invoice]');if(edit){var g=billGroups().find(function(x){return x.id===edit.dataset.edit});if(!g)return;editId=g.id;form.elements.name.value=g.name;form.elements.payer.value=g.payer;form.elements.riders.value=g.riders.join('\n');form.elements.cycle.value=g.cycle;form.scrollIntoView()}if(invoice){var g=billGroups().find(function(x){return x.id===invoice.dataset.groupInvoice});if(!g)return;var rides=billRides(g);if(!rides.length)return;d.close();openCombinedBuilder(rides,g.payer)}});
-    d.querySelector('[data-close]').onclick=function(){d.close()};d.addEventListener('close',function(){d.remove()});render();d.showModal();
-  }
-  function updateCombinedButton(){
-    var b=document.querySelector('[data-combined-invoice]');if(!b)return;
-    var n=selected.size;b.disabled=n<2;b.textContent=n<2?'Combine bookings into invoice':'Create combined invoice ('+n+')';
-  }
-  function decorate(){
-    var orders=readOrders();
-    Array.from(selected).forEach(function(id){var o=orders.find(function(x){return x.id===id});if(!o||invoiceLocked(o))selected.delete(id)});
-    body.querySelectorAll('tr').forEach(function(row){
-      var link=row.querySelector('a[href^="receipt.html?id="]'),cell=row.lastElementChild;if(!link||!cell)return;
-      var u=new URL(link.href,location.href),id=u.searchParams.get('id'),order=orders.find(function(x){return x.id===id});if(!order||!['ride','babysitting'].includes(order.service))return;
-      if(!cell.querySelector('[data-create-invoice]')){
-        var b=document.createElement('button');b.type='button';b.className='admin-invoice-action';b.dataset.createInvoice=order.id;b.textContent=invoiceLocked(order)?'View invoice':'Create invoice';cell.insertBefore(b,cell.querySelector('.order-request-time')||null)
-      }
-      if(!cell.querySelector('[data-invoice-select]')){
-        var label=document.createElement('label');label.className='admin-invoice-select';
-        if(!billEligible(order)){label.innerHTML='<input type="checkbox" disabled> Unavailable for combined invoice';}
-        else{label.innerHTML='<input type="checkbox" data-invoice-select="'+esc(order.id)+'" '+(selected.has(order.id)?'checked':'')+'> Select for combined invoice';}
-        cell.insertBefore(label,cell.firstChild);
-      }
-    });updateCombinedButton()
-  }
-  body.addEventListener('change',function(e){var box=e.target.closest('[data-invoice-select]');if(!box)return;if(box.checked)selected.add(box.dataset.invoiceSelect);else selected.delete(box.dataset.invoiceSelect);updateCombinedButton()});
-  body.addEventListener('click',function(e){var b=e.target.closest('[data-create-invoice]');if(!b)return;var order=readOrders().find(function(x){return x.id===b.dataset.createInvoice});if(!order)return;if(invoiceLocked(order)){var target=invoiceUrl(order);if(target)window.open(target,'_blank','noopener');return}openBuilder(order)});
-  document.addEventListener('hht:admin-rendered',decorate);decorate();
-  var controls=document.querySelector('.admin-filter-actions');
-  if(controls&&!controls.querySelector('[data-combined-invoice]')){
-    var combine=document.createElement('button');combine.type='button';combine.className='button button-primary combined-invoice-action';combine.dataset.combinedInvoice='';combine.disabled=true;combine.textContent='Combine bookings into invoice';
-    combine.addEventListener('click',function(){var orders=readOrders().filter(function(o){return selected.has(o.id)&&billEligible(o)});if(orders.length>=2)openCombinedBuilder(orders)});
-    controls.append(combine);
-    var groupsButton=document.createElement('button');groupsButton.type='button';groupsButton.className='button button-secondary';groupsButton.textContent='Billing Groups';groupsButton.addEventListener('click',billModal);controls.append(groupsButton);
-    var h=document.createElement('span');h.className='admin-invoice-help';h.dataset.newInvoiceHelp='';h.textContent='Select two or more eligible ride or babysitting bookings to create one itemized invoice.';controls.append(h)
-  }
-  updateCombinedButton();
-});
-</script>
-<style>.invoice-builder-form [hidden]{display:none!important}</style>
-<script>
-(() => {
-  const endpoint='/api/babysitting-quote';
-  const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
-  const showTime=t=>{const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM');};
-  const displayDate=d=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
-  async function request(method, body) {
-    const client=await hhtSupabaseReady;
-    const {data}=await client.auth.getSession();
-    if(!data?.session?.access_token) throw new Error('Sign in as an administrator to continue.');
-    const opts={method,cache:'no-store',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'}};
-    if(method==='POST')opts.body=JSON.stringify(body);
-    const response=await fetch(endpoint,opts);
-    const dataOut=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(dataOut.error||'The quote tool is unavailable. Try again.');
-    return dataOut;
-  }
-  function openQuote(booking=false) {
-    const d=document.createElement('dialog');
-    d.className='invoice-builder-dialog';
-    d.setAttribute('aria-labelledby','sitting-quote-heading');
-    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">New babysitting quote</h2><p>$15 per hour. Save 30% on two or more different dates. Only administrators can create quotes.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit">Create quote</button></div><p>Creating a quote does not confirm a booking, send an invoice, or charge anyone.</p></form>';
-    const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]'), submit=form.querySelector('[type="submit"]');
-    let file='', quoteId='', version=0;
-    if(booking){d.querySelector('h2').textContent='Book babysitting';d.querySelector('.invoice-builder-header p').textContent='$15 per hour. Combine with eligible rides for 20% off. Sessions are saved as actual bookings.';submit.textContent='Save bookings';form.lastElementChild.textContent='Each session is saved separately. No payment is collected until an invoice is paid.';}
-    const clear=()=>{version++;preview.hidden=true;download.hidden=true;message.textContent='';file='';};
-    function renumber(){
-      const rows=[...sessions.children];
-      rows.forEach((row,i)=>{row.querySelector('legend').textContent='Session '+(i+1);row.querySelector('button').disabled=rows.length===1;});
-      add.disabled=rows.length>=31;
-    }
-    function append(focus){
-      clear();
-      const row=document.createElement('fieldset');
-      row.className='invoice-builder-grid';row.style.cssText='min-width:0;margin:0 0 1rem;padding:.8rem;border:1px solid #cfd2d8;border-radius:.65rem';
-      row.innerHTML='<legend>Session</legend><label class="invoice-wide">Date<input name="date" type="date" required></label><label>Start time<input name="start" type="time" required></label><label>End time<input name="end" type="time" required></label><button type="button" class="button button-secondary invoice-wide">Remove session</button>';
-      row.querySelector('button').onclick=()=>{row.remove();clear();renumber();add.focus();};
-      sessions.append(row);renumber();if(focus)row.querySelector('input').focus();
-    }
-    add.onclick=()=>append(true);
-    form.addEventListener('input',clear);
-    form.addEventListener('submit',async e=>{
-      e.preventDefault();clear();
-      const rev=version;submit.disabled=true;
-      try {
-        const body={billTo:form.elements.billTo.value,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
-        const quote=await request('POST',body);
-        if(rev!==version||!d.open)return;
-        if(booking){
-          const client=await hhtSupabaseReady;const {data:{user},error:authError}=await client.auth.getUser();if(authError||!user)throw new Error('Sign in again.');
-          const {data:profile,error:roleError}=await client.from('profiles').select('role').eq('id',user.id).single();if(roleError||profile?.role!=='admin')throw new Error('Administrator access required.');
-          const entries=quote.rows.map(row=>({id:'HHT-SIT-'+crypto.randomUUID(),service:'babysitting',status:'Accepted',customerName:quote.billTo,date:row.date,time:row.start,endTime:row.end,minutes:row.minutes,total:Math.round(row.minutes*quote.rateCents/60)/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:user.id}));
-          const {error}=await client.from('orders').insert(entries.map(order=>({id:order.id,user_id:user.id,service:order.service,status:order.status,total:order.total,payload:order})));if(error)throw error;
-          saveOrders([...entries,...readOrders()]);renderAdmin();d.close();return;
-        }
-        const lines=['HUSTLE HALL TRANSPORT','Babysitting quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.minutes*quote.rateCents/60)),'','Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
-        quoteId=quote.quoteId;file=lines.join('\n');
-        preview.replaceChildren();
-        for(const line of lines.filter(Boolean)){const p=document.createElement('p');p.textContent=line;preview.append(p);}
-        preview.hidden=false;download.hidden=false;
-      }catch(err){if(rev===version)message.textContent=err.message;}
-      finally{submit.disabled=false;}
-    });
-    download.onclick=()=>{
-      if(!file)return;
-      const url=URL.createObjectURL(new Blob([file],{type:'text/plain;charset=utf-8'}));
-      const a=document.createElement('a');a.href=url;a.download=quoteId+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    };
-    d.querySelector('.invoice-dialog-close').onclick=()=>d.close();
-    d.addEventListener('close',()=>d.remove());
-    append(false);document.body.append(d);d.showModal();
-  }
-  document.addEventListener('DOMContentLoaded',async()=>{
-    const target=document.querySelector('.admin-filter-actions');
-    if(!target)return;
-    try{await request('GET');}catch{return;}
-    const button=document.createElement('button');
-    button.type='button';button.className='button button-secondary';button.textContent='New babysitting quote';
-    button.addEventListener('click',()=>openQuote());target.append(button);
-    const book=document.createElement('button');book.type='button';book.className='button button-primary';book.textContent='Book babysitting';book.addEventListener('click',()=>openQuote(true));target.append(book);
+    if(target.querySelector('[data-book-babysitting]'))return;
+    const book=document.createElement('button');
+    book.type='button';book.className='button button-primary';book.dataset.bookBabysitting='';book.textContent='Book babysitting';
+    book.addEventListener('click',openQuote);target.append(book);
   });
 })();
 </script>
