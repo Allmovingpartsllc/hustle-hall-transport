@@ -653,10 +653,11 @@ function hhtCalendarControls(order,schedule) {
   const link=(event,label)=>'<a class="button button-primary" target="_blank" rel="noopener noreferrer" href="'+escapePortalText(hhtGoogleCalendarUrl(event))+'">'+escapePortalText(label)+'</a>';
   if (!multi&&!round) return (events.length?link(events[0],'Add to Google Calendar'):'')+warning;
   const pretty = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  return '<section class="order-calendar-schedule"><h3>Booking calendar (Eastern time)</h3>'+warning+
-    (events.length?'<button type="button" class="button button-primary" data-download-order-calendar>Download all '+events.length+' calendar events</button><p>On a computer, import the file into <a href="https://support.google.com/calendar/answer/37118?hl=en" target="_blank" rel="noopener noreferrer">Google Calendar</a>. On a phone, open an event below and tap Save in Google Calendar.</p>'+
+  return '<section class="order-calendar-schedule">'+warning+
+    (events.length?'<details><summary class="button button-primary">Add to Google Calendar ('+events.length+' '+(events.length===1?'event':'events')+')</summary>'+
+      '<h3>Scheduled rides (Eastern time)</h3><ul>'+events.map(e=>'<li>'+link(e,(e.leg==='return'?'Return pickup':'Outbound pickup')+' · '+pretty.format(e.start))+'</li>').join('')+'</ul>'+
       (order.multiRideDetails?'<p>Check the schedule notes before adding these events. The calendar uses the saved pickup times.</p>':'')+
-      '<details><summary>Open individual events in Google Calendar</summary><ul>'+events.map(e=>'<li>'+link(e,pretty.format(e.start)+(e.leg==='return'?' · Return':' · Pickup'))+'</li>').join('')+'</ul></details>':'')+'</section>';
+      '<button type="button" class="button button-primary" data-download-order-calendar>Download all '+events.length+' calendar events</button><p>On a computer, import the file in <a href="https://support.google.com/calendar/answer/37118?hl=en" target="_blank" rel="noopener noreferrer">Google Calendar</a>. On a phone, open each event above and tap Save.</p></details>':'')+'</section>';
 }
 
 function openAdminOrderDetails(order) {
