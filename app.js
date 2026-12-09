@@ -281,7 +281,7 @@ document.querySelector('[data-service="ride"] .quote-card p:last-child')?.replac
 function addPaymentFields() {
   document.querySelectorAll('[data-booking-form]').forEach((form) => {
     if (form.elements.paymentMethod) return;
-    form.querySelector('.quote-card')?.insertAdjacentHTML('beforebegin', `<section class="payment-section"><h2>Payment</h2><div class="form-grid"><label>Payment method<select name="paymentMethod" required><option value="Stripe">Stripe (pay online)</option><option value="Pay in Person">Pay in Person</option></select></label></div><p class="payment-disclaimer"><strong>Payment notice:</strong> All payments are upfront.</p></section>`);
+    form.querySelector('.quote-card')?.insertAdjacentHTML('afterend', `<section class="payment-section"><h2>How would you like to pay?</h2><div class="form-grid"><label>Payment method<select name="paymentMethod" required><option value="Stripe">Pay online with Stripe</option><option value="Pay in Person">Pay in person</option></select></label></div><p class="payment-disclaimer"><strong>Payment notice:</strong> All payments are upfront.</p></section>`);
   });
 }
 
@@ -291,6 +291,7 @@ function addPromoFields() {
   document.querySelectorAll('[data-booking-form]').forEach((form) => {
     if (form.elements.promoCode) return;
     form.querySelector('.quote-card')?.insertAdjacentHTML('beforebegin', '<section class="promo-section"><h2>Promo code</h2><div class="form-grid"><label class="form-wide">Enter a promo code (optional)<input name="promoCode" autocomplete="off" autocapitalize="characters"></label></div><p class="promo-auto-note">Tuesday special: eligible one-way rides scheduled Tuesday from 2 PM to 5 PM, up to 15 miles, are automatically reduced to $5. No code entry is required.</p><p class="promo-message" data-promo-message aria-live="polite"></p></section>');
+    if (form.dataset.service !== 'ride') form.querySelector('.promo-auto-note')?.remove();
     form.querySelector('.quote-total')?.insertAdjacentHTML('beforebegin', '<div class="quote-row" data-promo-discount-row hidden><span>Promo discount</span><strong data-promo-discount>-$0.00</strong></div>');
   });
 }
@@ -372,6 +373,7 @@ document.querySelectorAll('[data-booking-form]').forEach((form) => {
     if (form.dataset.submitting === 'true') return;
     form.dataset.submitting = 'true';
     const submitButton = form.querySelector('button[type="submit"]');
+    const originalButtonText = submitButton?.textContent;
     if (submitButton) {
       submitButton.disabled = true;
       submitButton.textContent = 'Saving request…';
@@ -380,11 +382,15 @@ document.querySelectorAll('[data-booking-form]').forEach((form) => {
       delete form.dataset.submitting;
       if (submitButton) {
         submitButton.disabled = false;
-        submitButton.textContent = form.dataset.service === 'package' ? 'Submit delivery request →' : 'Request a ride →';
+        submitButton.textContent = originalButtonText;
       }
     };
     if (form.dataset.service === 'ride' && !(await calculateRoute(form))) {
-      alert('Please enter valid pickup, stop, and destination addresses before booking.');
+      const routeStatus = form.querySelector('[data-route-status]');
+      if (routeStatus) {
+        routeStatus.closest('section')?.scrollIntoView({block:'start'});
+        routeStatus.focus({preventScroll:true});
+      }
       unlockBooking(); return;
     }
     if (form.dataset.service === 'ride' && form.elements.rideType?.value === 'round') {
