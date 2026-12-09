@@ -1,23 +1,23 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 const source='https://ucopmutxwsrgnudsyuhz.supabase.co';
 const apikey='sb_publishable_u4DgPycwqc7FCTjB6_0UYg_1Q5dcNaw';
 
-async function checkAdmin(req, fetcher=fetch) {
+async function getAdmin(req, fetcher=fetch) {
   const authorization=req.headers.authorization;
-  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]{16,4096}$/.test(authorization)) return 401;
+  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]{16,4096}$/.test(authorization)) return {status:401};
   const headers={apikey,authorization};
   const init={headers,signal:AbortSignal.timeout(4500),redirect:'error'};
   const userResponse=await fetcher(source+'/auth/v1/user',init);
-  if(userResponse.status===401||userResponse.status===403) return 401;
+  if(userResponse.status===401||userResponse.status===403) return {status:401};
   if(!userResponse.ok) throw new Error('Login unavailable');
   const user=await userResponse.json();
-  if(!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(user.id)) return 401;
+  if(!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(user.id)) return {status:401};
   const profileResponse=await fetcher(source+'/rest/v1/profiles?select=role&id=eq.'+user.id,init);
-  if(profileResponse.status===401||profileResponse.status===403) return 403;
+  if(profileResponse.status===401||profileResponse.status===403) return {status:403};
   if(!profileResponse.ok) throw new Error('Role check unavailable');
   const rows=await profileResponse.json();
-  return Array.isArray(rows)&&rows.length===1&&rows[0].role==='admin'?200:403;
+  return Array.isArray(rows)&&rows.length===1&&rows[0].role==='admin'?{status:200,userId:user.id}:{status:403};
 }
 
 const RATE=1500;
@@ -42,15 +42,55 @@ function getQuote(body) {
   return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
 
+async function checkAdmin(req, fetcher=fetch) { return (await getAdmin(req,fetcher)).status; }
+
+async function saveBookings(quote,userId,requestId,fetcher=fetch,key=process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if(!key) throw new Error('Booking storage is not configured.');
+  const fingerprint=createHash('sha256').update(JSON.stringify([userId,requestId,quote.billTo,quote.rows])).digest('hex').slice(0,24);
+  const entries=quote.rows.map((row,index)=>({
+    id:'HHT-SIT-'+fingerprint+'-'+(index+1),service:'babysitting',status:'Accepted',customerName:quote.billTo,
+    date:row.date,time:row.start,endTime:row.end,minutes:row.minutes,
+    total:row.minutes*quote.rateCents/6000,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:userId
+  }));
+  const write=service=>fetcher(source+'/rest/v1/orders?on_conflict=id',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+    headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal'},
+    body:JSON.stringify(entries.map(order=>({id:order.id,user_id:userId,service,status:order.status,total:order.total,payload:order})))
+  });
+  let response=await write('babysitting');
+  if(!response.ok) {
+    const problem=await response.json().catch(()=>({}));
+    // Older schemas only accept ride/package in the storage discriminator.
+    // Consumers still read the explicit babysitting service from the order payload.
+    const detail=String(problem.message||'');
+    if((problem.code==='23514' && /orders_service_check|check constraint "[^"]*service[^"]*"/i.test(detail)) ||
+       (problem.code==='22P02' && /invalid input value for enum .*babysitting/i.test(detail))) {
+      response=await write('ride');
+    } else {
+      throw new Error('Booking storage rejected the save ('+String(problem.code||response.status)+').');
+    }
+  }
+  if(!response.ok) throw new Error('Booking storage rejected the save ('+response.status+').');
+  return entries;
+}
+
 async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');
   if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed.'});}
   let access;
-  try{access=await checkAdmin(req);}catch{return res.status(503).json({error:'Could not verify admin access. Try again.'});}
-  if(access!==200) return res.status(access).json({error:access===401?'Sign in again to continue.':'Only administrators can create babysitting quotes.'});
+  try{access=await getAdmin(req);}catch{return res.status(503).json({error:'Could not verify admin access. Try again.'});}
+  if(access.status!==200) return res.status(access.status).json({error:access.status===401?'Sign in again to continue.':'Only administrators can create babysitting quotes.'});
   if(req.method==='GET')return res.status(200).json({allowed:true});
-  try{return res.status(200).json(getQuote(req.body));}catch(err){return res.status(400).json({error:err.message});}
+  let quote;
+  try{quote=getQuote(req.body);}catch(err){return res.status(400).json({error:err.message});}
+  if(req.body.action!=='save_bookings') return res.status(200).json(quote);
+  const requestId=req.body.requestId;
+  if(typeof requestId!=='string'||!(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i).test(requestId))
+    return res.status(400).json({error:'Open the booking form again before saving.'});
+  try{return res.status(200).json({entries:await saveBookings(quote,access.userId,requestId)});}
+  catch(err){console.error('Babysitting booking save:',err.message);return res.status(503).json({error:'The bookings could not be confirmed. Please retry Save bookings without changing the form.'});}
 }
 module.exports=handler;
 module.exports.getQuote=getQuote;
 module.exports.checkAdmin=checkAdmin;
+module.exports.saveBookings=saveBookings;
