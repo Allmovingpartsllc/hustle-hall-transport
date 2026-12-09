@@ -38,7 +38,7 @@ function getQuote(body) {
   for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
   const count=new Set(rows.map(s=>s.date)).size;
   const subtotalCents=rows.reduce((sum,s)=>sum+s.minutes*(RATE/60),0);
-  const discountCents=count>=2?Math.round(subtotalCents*30/100):0;
+  const discountCents=count>=2?Math.round(subtotalCents/5):0;
   return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
 
@@ -47,15 +47,19 @@ async function checkAdmin(req, fetcher=fetch) { return (await getAdmin(req,fetch
 async function saveBookings(quote,userId,requestId,fetcher=fetch,key=process.env.SUPABASE_SERVICE_ROLE_KEY) {
   if(!key) throw new Error('Booking storage is not configured.');
   const fingerprint=createHash('sha256').update(JSON.stringify([userId,requestId,quote.billTo,quote.rows])).digest('hex').slice(0,24);
-  const entries=quote.rows.map((row,index)=>({
-    id:'HHT-SIT-'+fingerprint+'-'+(index+1),service:'babysitting',status:'Accepted',customerName:quote.billTo,
-    date:row.date,time:row.start,endTime:row.end,minutes:row.minutes,
-    total:row.minutes*quote.rateCents/6000,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:userId
-  }));
+  const first=quote.rows[0];
+  const order={
+    id:'HHT-SIT-'+fingerprint,service:'babysitting',status:'Accepted',customerName:quote.billTo,
+    date:first.date,time:first.start,endTime:first.end,
+    minutes:quote.rows.reduce((sum,row)=>sum+row.minutes,0),
+    sessions:quote.rows.map(row=>({...row,amount:row.minutes*quote.rateCents/6000})),
+    bookingSubtotal:quote.subtotalCents/100,bookingDiscount:quote.discountCents/100,
+    total:quote.totalCents/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:userId
+  };
   const write=service=>fetcher(source+'/rest/v1/orders?on_conflict=id',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
     headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal'},
-    body:JSON.stringify(entries.map(order=>({id:order.id,user_id:userId,service,status:order.status,total:order.total,payload:order})))
+    body:JSON.stringify([{id:order.id,user_id:userId,service,status:order.status,total:order.total,payload:order}])
   });
   let response=await write('babysitting');
   if(!response.ok) {
@@ -71,7 +75,7 @@ async function saveBookings(quote,userId,requestId,fetcher=fetch,key=process.env
     }
   }
   if(!response.ok) throw new Error('Booking storage rejected the save ('+response.status+').');
-  return entries;
+  return order;
 }
 
 async function handler(req,res) {
@@ -87,8 +91,8 @@ async function handler(req,res) {
   const requestId=req.body.requestId;
   if(typeof requestId!=='string'||!(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i).test(requestId))
     return res.status(400).json({error:'Open the booking form again before saving.'});
-  try{return res.status(200).json({entries:await saveBookings(quote,access.userId,requestId)});}
-  catch(err){console.error('Babysitting booking save:',err.message);return res.status(503).json({error:'The bookings could not be confirmed. Please retry Save bookings without changing the form.'});}
+  try{return res.status(200).json({order:await saveBookings(quote,access.userId,requestId)});}
+  catch(err){console.error('Babysitting booking save:',err.message);return res.status(503).json({error:'The booking could not be confirmed. Please retry Save booking without changing the form.'});}
 }
 module.exports=handler;
 module.exports.getQuote=getQuote;
