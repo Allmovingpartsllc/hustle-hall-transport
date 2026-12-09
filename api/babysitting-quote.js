@@ -20,7 +20,7 @@ async function getAdmin(req, fetcher=fetch) {
   return Array.isArray(rows)&&rows.length===1&&rows[0].role==='admin'?{status:200,userId:user.id}:{status:403};
 }
 
-const RATE=1500;
+const RATE=1400;
 const minute=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):-1;
 function getQuote(body) {
   if(!body||typeof body!=='object'||typeof body.billTo!=='string') throw new Error('Enter a name for the parent or payer.');
@@ -33,11 +33,11 @@ function getQuote(body) {
     if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==session.date) throw new Error('Choose a valid date for each session.');
     const start=minute(session.start), end=minute(session.end);
     if(start<0||end<=start) throw new Error('Each session must end after it starts on the same date.');
-    return {date:session.date,start:session.start,end:session.end,minutes:end-start};
+    return {date:session.date,start:session.start,end:session.end,minutes:end-start,amountCents:Math.round((end-start)*RATE/60)};
   }).sort((a,b)=>(a.date+' '+a.start).localeCompare(b.date+' '+b.start));
   for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
   const count=new Set(rows.map(s=>s.date)).size;
-  const subtotalCents=rows.reduce((sum,s)=>sum+s.minutes*(RATE/60),0);
+  const subtotalCents=rows.reduce((sum,s)=>sum+s.amountCents,0);
   const discountCents=count>=2?Math.round(subtotalCents/5):0;
   return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
@@ -52,7 +52,7 @@ async function saveBookings(quote,userId,requestId,fetcher=fetch,key=process.env
     id:'HHT-SIT-'+fingerprint,service:'babysitting',status:'Accepted',customerName:quote.billTo,
     date:first.date,time:first.start,endTime:first.end,
     minutes:quote.rows.reduce((sum,row)=>sum+row.minutes,0),
-    sessions:quote.rows.map(row=>({...row,amount:row.minutes*quote.rateCents/6000})),
+    sessions:quote.rows.map(row=>({...row,amount:row.amountCents/100})),
     bookingSubtotal:quote.subtotalCents/100,bookingDiscount:quote.discountCents/100,
     total:quote.totalCents/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:userId
   };
