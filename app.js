@@ -506,7 +506,7 @@ function renderAdmin() {
   const delivered = orders.filter((order) => ['Delivered', 'Completed'].includes(order.status));
   const visibleOrders = getAdminFilteredOrders(orders);
   document.querySelector('[data-admin-stats]').innerHTML = `<article class="stat-card"><span>Total requests</span><strong>${orders.length}</strong></article><article class="stat-card"><span>Active requests</span><strong>${orders.filter((order) => !['Delivered', 'Completed', 'Rejected', 'Cancelled'].includes(order.status)).length}</strong></article><article class="stat-card"><span>Delivered revenue</span><strong>${money(delivered.reduce((sum, order) => sum + Number(order.total || 0), 0))}</strong></article>`;
-  body.innerHTML = visibleOrders.length ? visibleOrders.map((order) => `<tr><td><a class="admin-order-link" data-order-details="${escapePortalText(order.id)}" href="receipt.html?id=${encodeURIComponent(order.id)}" aria-label="View details for order ${escapePortalText(order.id)}">${escapePortalText(order.id)}</a></td><td>${escapePortalText(order.customerName)}<br><small>${escapePortalText(order.phone)}</small></td><td>${escapePortalText(order.service)}</td><td>${order.preApprovalEstimate ? `Est. ${money(order.total)}` : (order.total ? money(order.total) : 'TBD')}</td><td><select data-status="${escapePortalText(order.id)}">${statuses.map((status) => `<option ${status === order.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td><td><button type="button" class="button button-small button-primary" data-combine-row="${escapePortalText(order.id)}">Combine Invoices</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a><small class="order-request-time">Received: ${escapePortalText(order.createdAt || 'Not available')}</small><small class="order-completed-time">Completed: ${escapePortalText(order.completedAt || 'Not completed')}</small></td></tr>`).join('') : '<tr><td colspan="6">No requests match this filter.</td></tr>';
+  body.innerHTML = visibleOrders.length ? visibleOrders.map((order) => `<tr><td><a class="admin-order-link" data-order-details="${escapePortalText(order.id)}" href="receipt.html?id=${encodeURIComponent(order.id)}" aria-label="View details for order ${escapePortalText(order.id)}">${escapePortalText(order.id)}</a></td><td>${escapePortalText(order.customerName)}<br><small>${escapePortalText(order.phone)}</small></td><td>${escapePortalText(order.service)}${order.service==='babysitting'&&Array.isArray(order.sessions)?`<small class="order-request-time">${order.sessions.length} session${order.sessions.length===1?'':'s'}</small>`:''}</td><td>${order.preApprovalEstimate ? `Est. ${money(order.total)}` : (order.total ? money(order.total) : 'TBD')}</td><td><select data-status="${escapePortalText(order.id)}">${statuses.map((status) => `<option ${status === order.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td><td><button type="button" class="button button-small button-primary" data-combine-row="${escapePortalText(order.id)}">Combine Invoices</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a><small class="order-request-time">Received: ${escapePortalText(order.createdAt || 'Not available')}</small><small class="order-completed-time">Completed: ${escapePortalText(order.completedAt || 'Not completed')}</small></td></tr>`).join('') : '<tr><td colspan="6">No requests match this filter.</td></tr>';
   // Order-detail links are handled once through the shared document listener below.
   body.querySelectorAll('[data-combine-row]').forEach((button) => button.addEventListener('click', () => hhtCombineInvoices(button.dataset.combineRow))); body.querySelectorAll('[data-status]').forEach((element) => element.addEventListener('change', async () => {
     const nextStatus = element.value;
@@ -555,7 +555,15 @@ function openAdminOrderDetails(order) {
     }
     return `https://calendar.google.com/calendar/render?${params.toString()}`;
   };
-  const fields = [
+  const isSitting = order.service === 'babysitting';
+  const dates = isSitting && Array.isArray(order.sessions) && order.sessions.length ? order.sessions : [{date:order.date,start:order.time,end:order.endTime}];
+  const fields = isSitting ? [
+    ['Order number', order.id], ['Service', 'Babysitting'], ['Status', order.status], ['Payer', order.customerName],
+    ['Payment status', order.paymentStatus || 'Not paid'],
+    ...dates.map((session,index)=>['Session '+(index+1), `${session.date || 'Date not set'} · ${session.start || 'Start not set'}–${session.end || 'End not set'} ET`]),
+    ...(order.bookingDiscount > 0 ? [['Subtotal', money(order.bookingSubtotal)], ['Multi-date discount (20%)', '−'+money(order.bookingDiscount)]] : []),
+    ['Total', money(order.total)]
+  ] : [
     ['Order number', order.id],
     ['Service', order.service === 'package' ? 'Package delivery' : 'Ride request'],
     ['Status', order.status],
@@ -586,16 +594,16 @@ function openAdminOrderDetails(order) {
     const mapText = label === 'Pickup address' || label === 'Return pickup' ? 'Open pickup in Google Maps ↗' : 'Open drop-off in Google Maps ↗';
     const content = isAddress && value ? `<a class="address-map-link" href="${mapsLink(value)}" target="_blank" rel="noopener noreferrer" aria-label="${mapText}">${escapePortalText(value)}<small>${mapText}</small></a>` : escapePortalText(value);
     return `<div><span>${escapePortalText(label)}</span><strong>${content}</strong></div>`;
-  }).join('')}</div>${order.deliveryProof ? `<section class="delivery-proof"><h3>Proof of delivery</h3><p><strong>Signed by:</strong> ${escapePortalText(order.deliveryProof.signedBy || 'Not recorded')}</p>${order.deliveryProof.photo ? `<img src="${order.deliveryProof.photo}" alt="Delivery proof photo for ${escapePortalText(order.id)}">` : ''}${order.deliveryProof.signature ? `<img class="delivery-signature" src="${order.deliveryProof.signature}" alt="Customer signature">` : ''}</section>` : ''}<div class="order-details-actions"><a class="button button-primary" href="${calendarLink()}" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a><button type="button" class="button button-primary" data-edit-invoice>Edit invoice</button><button type="button" class="button button-secondary" data-combine-invoices>${order.combinedInvoice ? 'Update Combined Invoice' : 'Combine Invoices'}</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a><button type="button" class="button button-secondary" data-close-order-details>Close</button></div>`;
+  }).join('')}</div>${order.deliveryProof ? `<section class="delivery-proof"><h3>Proof of delivery</h3><p><strong>Signed by:</strong> ${escapePortalText(order.deliveryProof.signedBy || 'Not recorded')}</p>${order.deliveryProof.photo ? `<img src="${order.deliveryProof.photo}" alt="Delivery proof photo for ${escapePortalText(order.id)}">` : ''}${order.deliveryProof.signature ? `<img class="delivery-signature" src="${order.deliveryProof.signature}" alt="Customer signature">` : ''}</section>` : ''}<div class="order-details-actions">${isSitting?'<p>Use Create invoice on this order’s dashboard row, or select it with another order for a combined invoice.</p>':`<a class="button button-primary" href="${calendarLink()}" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a><button type="button" class="button button-primary" data-edit-invoice>Edit invoice</button><button type="button" class="button button-secondary" data-combine-invoices>${order.combinedInvoice ? 'Update Combined Invoice' : 'Combine Invoices'}</button><a class="button button-secondary" href="receipt.html?id=${encodeURIComponent(order.id)}">Create Invoice</a>`}<button type="button" class="button button-secondary" data-close-order-details>Close</button></div>`;
   document.body.append(dialog);
   const close = () => dialog.close();
   dialog.querySelector('.order-details-close').addEventListener('click', close);
   dialog.querySelector('[data-close-order-details]').addEventListener('click', close);
-  dialog.querySelector('[data-edit-invoice]').addEventListener('click', () => {
+  dialog.querySelector('[data-edit-invoice]')?.addEventListener('click', () => {
     close();
     hhtEditInvoice(order.id);
   });
-  dialog.querySelector('[data-combine-invoices]').addEventListener('click', () => {
+  dialog.querySelector('[data-combine-invoices]')?.addEventListener('click', () => {
     close();
     hhtCombineInvoices(order.id);
   });
@@ -1730,9 +1738,11 @@ function hhtCombineInvoices(primaryId) {
   const orders = readOrders();
   const primary = orders.find((item) => item.id === primaryId);
   if (!primary) return;
+  if(primary.service==='babysitting') { window.alert('Select this babysitting order and the other booking in the dashboard to make an itemized combined invoice.'); return; }
   const existingSourceIds = new Set(primary.combinedInvoice?.sourceOrderIds || []);
   const candidates = orders.filter((item) => {
     if (item.id === primary.id) return true;
+    if (item.service==='babysitting') return false;
     if (['Cancelled', 'Rejected'].includes(item.status)) return false;
     if (item.combinedInto && !existingSourceIds.has(item.id)) return false;
     return hhtInvoiceMatchReasons(primary, item).length > 0;
