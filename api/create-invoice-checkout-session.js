@@ -34,7 +34,7 @@ module.exports = async function handler(req, res) {
     const invoiceUrl = 'https://hustlehall.allmovingparts.com/invoice.html?id=' + encodeURIComponent(id) + '&token=' + encodeURIComponent(token);
     const rideCount = Array.isArray(invoice.lineItems) && invoice.lineItems.length ? invoice.lineItems.length : 1;
     const description = rideCount > 1
-      ? rideCount + ' itemized rides'
+      ? rideCount + ' itemized services'
       : (invoice.description || 'Transportation services');
 
     const session = await stripe.checkout.sessions.create({

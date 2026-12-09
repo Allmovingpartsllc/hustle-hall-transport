@@ -1706,6 +1706,22 @@ function hhtAttachInvoicePayments() {
     return;
   }
 
+  const invoiceRef = order.invoiceRef || (order.invoice?.token ? {hostOrderId: order.id, token: order.invoice.token} : null);
+  if (invoiceRef?.hostOrderId && invoiceRef.token) {
+    const url = new URL('/invoice.html', location.origin);
+    url.searchParams.set('id', invoiceRef.hostOrderId);
+    url.searchParams.set('token', invoiceRef.token);
+    const heading = document.createElement('h2');
+    heading.textContent = 'Pay through your invoice';
+    const link = document.createElement('a');
+    link.className = 'button button-primary';
+    link.href = url.href;
+    link.textContent = 'Open invoice and payment link';
+    panel.append(heading, link);
+    target.append(panel);
+    return;
+  }
+
   if (cannotPayYet || isCancelled) {
     panel.innerHTML = '<hr><h2>Online payment unavailable</h2><p>This invoice must be approved before a Stripe payment link can be created.</p>';
     target.append(panel);
