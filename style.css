@@ -395,3 +395,20 @@ body { background: var(--paper); }
     text-align: center;
   }
 }
+
+/* Uniform, high-contrast button treatment. Preserve sizing and placement. */
+html body :is(button, .button, input[type="submit"], input[type="button"], input[type="reset"]) {
+  background: #b31456 !important;
+  color: #fff !important;
+  border-color: #b31456 !important;
+}
+html body :is(button, .button, input[type="submit"], input[type="button"], input[type="reset"]):not(:disabled):not([aria-disabled="true"]):hover {
+  background: #8e0d42 !important;
+  border-color: #8e0d42 !important;
+}
+html body :is(button, .button, input[type="submit"], input[type="button"], input[type="reset"]):focus-visible {
+  outline: 2px solid #fff !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px #681233 !important;
+}
+html body .menu-toggle span:not(.sr-only) { background: #fff !important; }
