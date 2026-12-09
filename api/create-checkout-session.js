@@ -19,7 +19,26 @@ function isTuesdayFiveEligible(order) {
   return pickupMinutes >= (14 * 60) && pickupMinutes <= (17 * 60);
 }
 
+
+function coordinatePair(lat, lon) {
+  const isCoordinate = value => (typeof value === 'string' && value.trim() !== '') || typeof value === 'number';
+  if (!isCoordinate(lat) || !isCoordinate(lon)) return null;
+  const latitude = Number(lat), longitude = Number(lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude)>90 || Math.abs(longitude)>180) return null;
+  return latitude + ',' + longitude;
+}
+function isMultiStopEligible(order) {
+  if (order.service !== 'ride' || !(Number(order.miles)>0) || !Array.isArray(order.stops) || !order.stops.length || order.stops.length>8) return false;
+  if (!String(order.pickup || '').trim() || !String(order.delivery || '').trim()) return false;
+  const pickup=coordinatePair(order.pickupLat,order.pickupLon);
+  const destination=coordinatePair(order.deliveryLat,order.deliveryLon);
+  if (!pickup || !destination) return false;
+  const stops=order.stops.map(stop => stop && typeof stop.address==='string' && stop.address.trim() ? coordinatePair(stop.lat,stop.lon) : null);
+  return stops.every(Boolean) && stops.some(stop=>stop!==pickup && stop!==destination);
+}
+
 function calculatePromoDiscount(order, subtotal) {
+  if (isMultiStopEligible(order)) return Math.round(subtotal * 20) / 100;
   if (isTuesdayFiveEligible(order)) return Math.max(0, subtotal - 5);
 
   const code = String(order.promoCode || '').trim().toUpperCase();
@@ -136,7 +155,7 @@ module.exports = async function handler(req, res) {
         serviceType: order.service,
         paymentType: isCombinedInvoice ? 'combined_invoice' : 'booking',
         combinedInvoiceId: isCombinedInvoice ? (order.combinedInvoice.id || '') : '',
-        promoCode: isTuesdayFiveEligible(order) ? 'TUESDAY5' : (order.promoCode || ''),
+        promoCode: isCombinedInvoice ? (order.promoCode || '') : (isMultiStopEligible(order) ? 'MULTISTOP20' : isTuesdayFiveEligible(order) ? 'TUESDAY5' : (order.promoCode || '')),
         bookingTotal: (isCombinedInvoice ? amount : Number(order.total || 0)).toFixed(2),
         chargedTotal: amount.toFixed(2)
       },
