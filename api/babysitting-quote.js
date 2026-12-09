@@ -20,7 +20,7 @@ async function getAdmin(req, fetcher=fetch) {
   return Array.isArray(rows)&&rows.length===1&&rows[0].role==='admin'?{status:200,userId:user.id}:{status:403};
 }
 
-const RATE=1400;
+const RATE=1500;
 const minute=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):-1;
 function getQuote(body) {
   if(!body||typeof body!=='object'||typeof body.billTo!=='string') throw new Error('Enter a name for the parent or payer.');
