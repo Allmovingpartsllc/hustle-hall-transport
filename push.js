@@ -8,13 +8,19 @@ const HHT_FIREBASE_CONFIG = {
 };
 const HHT_VAPID_KEY = 'BFA2_HaG1tT_dALxhybpK2WvVI4Q3Ha-c5Mp8QQFjIW3zwTwufM2ZKoh2kgNLlSmfvJ7QXvi2CFpURmXVOHkeFI';
 
+const hhtScriptLoads = new Map();
 function loadFirebaseScript(source) {
+  if (!hhtScriptLoads.has(source)) hhtScriptLoads.set(source, loadHustleHallScript(source).catch(error=>{hhtScriptLoads.delete(source);throw error;}));
+  return hhtScriptLoads.get(source);
+}
+function loadHustleHallScript(source) {
   return new Promise((resolve, reject) => {
     const existing = document.querySelector(`script[src="${source}"]`);
-    if (existing) { existing.addEventListener('load', resolve, { once: true }); return; }
+    if (existing?.dataset.hhtLoaded) return resolve();
+    if (existing) existing.remove();
     const script = document.createElement('script');
     script.src = source;
-    script.onload = resolve;
+    script.onload = () => { script.dataset.hhtLoaded='true';resolve(); };
     script.onerror = () => reject(new Error('Phone notifications could not load.'));
     document.head.append(script);
   });
@@ -42,6 +48,13 @@ async function enableHustleHallPush(button, message) {
     const { error } = await client.from('push_subscriptions').upsert({ user_id: user.id, token, device_name: navigator.userAgent.slice(0, 180) }, { onConflict: 'token' });
     if (error) throw error;
     button.textContent = 'Phone notifications enabled';
+    const test = button.parentElement.querySelector('[data-test-push]');
+    if (test) { test.dataset.deviceToken=token; test.hidden=false; test.disabled=false; }
+    firebase.messaging().onMessage(payload=>{
+      if(payload.data?.hhtTest==='1' && payload.notification) {
+        registration.showNotification(payload.notification.title,{body:payload.notification.body,icon:'./icon-192.png',tag:'hht-test-alert'}).catch(()=>{});
+      }
+    });
     message.textContent = 'You will now receive alerts for new bookings, cancellations, and status updates.';
   } catch (error) {
     console.warn('Push notification setup failed.', error);
@@ -60,8 +73,29 @@ async function addPushNotificationControl() {
   if (profile.role !== 'admin') return;
   const control = document.createElement('section');
   control.className = 'dashboard-note push-control';
-  control.innerHTML = '<strong>Phone alerts</strong><p>Receive phone notifications for new bookings, cancellations, and trip updates.</p><button class="button button-primary" type="button" data-enable-push>Enable phone notifications</button><p data-push-message aria-live="polite"></p>';
+  control.innerHTML = '<strong>Phone alerts</strong><p>Receive phone notifications for new bookings, cancellations, and trip updates.</p><button class="button button-primary" type="button" data-enable-push>Enable phone notifications</button> <button class="button button-primary" type="button" data-test-push hidden disabled>Send test alert</button><p data-push-message aria-live="polite"></p>';
   note.insertAdjacentElement('afterend', control);
+  const test = control.querySelector('[data-test-push]');
+  const message = control.querySelector('[data-push-message]');
+  test.addEventListener('click',async()=>{
+    test.disabled=true;
+    message.textContent='Sending a test to this device…';
+    try {
+      const {data}=await client.auth.getSession();
+      if(!data?.session?.access_token) throw new Error('Sign in as an admin again.');
+      const response=await fetch('/api/send-booking-email',{
+        method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},
+        body:JSON.stringify({event:'push_test',token:test.dataset.deviceToken})
+      });
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.ok)throw new Error(result.error||'Could not send the test alert.');
+      message.textContent='Test sent to this device. Check your notifications.';
+    } catch(error) {
+      message.textContent=error.message;
+    } finally {
+      setTimeout(()=>{test.disabled=false;},20000);
+    }
+  });
   control.querySelector('[data-enable-push]').addEventListener('click', (event) => enableHustleHallPush(event.currentTarget, control.querySelector('[data-push-message]')));
 }
 
