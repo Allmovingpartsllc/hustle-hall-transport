@@ -138,8 +138,54 @@ function messageCopy(event, order, serviceName) {
   };
 }
 
+
+const pushTestTimes = new Map();
+async function sendAdminPushTest(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const authorization = req.headers?.authorization;
+  if (typeof authorization !== 'string' || !/^Bearer [A-Za-z0-9._-]{16,4096}$/.test(authorization)) return res.status(401).json({error:'Sign in as an admin first.'});
+  const token = req.body?.token;
+  if (typeof token !== 'string' || !/^[A-Za-z0-9:_-]{21,4096}$/.test(token)) return res.status(400).json({error:'Enable phone notifications on this device first.'});
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) return res.status(503).json({error:'Phone notifications are not configured.'});
+  const db = 'https://ucopmutxwsrgnudsyuhz.supabase.co';
+  const headers = {apikey:'sb_publishable_u4DgPycwqc7FCTjB6_0UYg_1Q5dcNaw',authorization};
+  const get = path => fetch(db+path,{headers,redirect:'error',signal:AbortSignal.timeout(4500)});
+  try {
+    const auth = await get('/auth/v1/user');
+    if (auth.status===401 || auth.status===403) return res.status(401).json({error:'Sign in as an admin first.'});
+    if (!auth.ok) throw new Error('Auth lookup failed');
+    const user = await auth.json();
+    if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(user.id)) return res.status(401).json({error:'Sign in as an admin first.'});
+    const profile = await get('/rest/v1/profiles?select=role&id=eq.'+user.id);
+    if (profile.status===401 || profile.status===403) return res.status(403).json({error:'Only administrators can send test alerts.'});
+    if (!profile.ok) throw new Error('Role lookup failed');
+    const roles = await profile.json();
+    if (roles.length!==1 || roles[0].role!=='admin') return res.status(403).json({error:'Only administrators can send test alerts.'});
+    const device = await get('/rest/v1/push_subscriptions?select=id&user_id=eq.'+user.id+'&token=eq.'+encodeURIComponent(token));
+    if (!device.ok) throw new Error('Device lookup failed');
+    if ((await device.json()).length!==1) return res.status(409).json({error:'This device is not registered. Enable phone notifications and try again.'});
+    const now=Date.now();
+    for(const [key,time] of pushTestTimes) if(now-time>=20000) pushTestTimes.delete(key);
+    if(pushTestTimes.has(user.id)) return res.status(429).json({error:'Please wait 20 seconds before sending another test.'});
+    pushTestTimes.set(user.id,now);
+    const account = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    const accessToken = await firebaseAccessToken(account);
+    const sent = await fetch('https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(account.project_id)+'/messages:send',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(7000),
+      headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
+      body:JSON.stringify({message:{token,data:{hhtTest:'1'},notification:{title:'Hustle Hall test alert',body:'Phone alerts are working on this device.'},
+        webpush:{fcm_options:{link:SITE_URL+'/admin.html'}}}})
+    });
+    if(!sent.ok) return res.status(502).json({error:'The alert provider did not accept the test. Re-enable notifications and try again.'});
+    return res.status(200).json({ok:true});
+  } catch {
+    return res.status(503).json({error:'The test could not be sent. Try again shortly.'});
+  }
+}
+
 module.exports = async (request, response) => {
   if (request.method !== 'POST') return response.status(405).json({ error: 'Method not allowed.' });
+  if (request.body?.event === 'push_test') return sendAdminPushTest(request, response);
   if (!process.env.RESEND_API_KEY) return response.status(500).json({ error: 'Email service is not configured.' });
 
   const order = request.body?.order;
