@@ -11,6 +11,7 @@ firebase.initializeApp({
 });
 
 firebase.messaging().onBackgroundMessage((payload) => {
+  if (payload.data?.hhtTest === '1') return; // Firebase already shows notification payloads in the background.
   self.registration.showNotification(payload.notification?.title || 'Hustle Hall Transport', {
     body: payload.notification?.body || 'You have a new update.',
     icon: './icon-192.png',
@@ -18,7 +19,7 @@ firebase.messaging().onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE_NAME = 'hustle-hall-v62';
+const CACHE_NAME = 'hustle-hall-v63';
 const APP_FILES = [
   './',
   './index.html',
