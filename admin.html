@@ -63,14 +63,14 @@ document.addEventListener('DOMContentLoaded', function(){
     return host;
   }
   function sitterLines(o){
-    return o.service==='babysitting'&&Array.isArray(o.sessions)?o.sessions.map(x=>({orderId:o.id,customerName:o.customerName||'',description:'Babysitting '+x.start+'–'+x.end+' ET',serviceDate:x.date,pickup:'',delivery:'',amount:Number(x.amount)})):[];
+    return o.service==='babysitting'&&Array.isArray(o.sessions)?o.sessions.map(x=>({orderId:o.id,customerName:o.customerName||'',description:'HH Community Care '+x.start+'–'+x.end+' ET',serviceDate:x.date,pickup:'',delivery:'',amount:Number(x.amount)})):[];
   }
   function bookingInvoiceParts(orders){
     const mixed=orders.some(o=>o.service==='ride')&&orders.some(o=>o.service==='babysitting');
     const lineItems=orders.flatMap(o=>{
       const segments=sitterLines(o);if(segments.length)return segments;
       const cents=Math.round((Number(o.total||0)+(mixed&&o.service==='ride'?Math.max(0,Number(o.promoDiscount)||0):0))*100);
-      return [{orderId:o.id,customerName:o.customerName||'',description:o.service==='babysitting'?'Babysitting '+o.time+'–'+o.endTime+' ET':'Ride transportation'+(o.time?' at '+o.time+' ET':''),serviceDate:o.date||'',pickup:o.pickup||'',delivery:o.delivery||'',amount:cents/100}];
+      return [{orderId:o.id,customerName:o.customerName||'',description:o.service==='babysitting'?'HH Community Care '+o.time+'–'+o.endTime+' ET':'Ride transportation'+(o.time?' at '+o.time+' ET':''),serviceDate:o.date||'',pickup:o.pickup||'',delivery:o.delivery||'',amount:cents/100}];
     });
     const cents=lineItems.reduce((sum,x)=>sum+Math.round(x.amount*100),0);
     const savings=mixed?Math.round(cents/5):orders.reduce((sum,o)=>sum+(sitterLines(o).length?Math.round(Number(o.bookingDiscount||0)*100):0),0);
@@ -82,8 +82,8 @@ document.addEventListener('DOMContentLoaded', function(){
   function openBuilder(order){
     var parts=bookingInvoiceParts([order]), grouped=sitterLines(order).length>0;
     var ex=order.invoice||{},dialog=document.createElement('dialog');dialog.className='invoice-builder-dialog';
-    var bill=ex.billTo||(String(order.promoCode||'').toUpperCase()==='TKA'?'The Kingdom Academy':(order.customerName||''));var desc=ex.description||((order.service==='babysitting'?'Babysitting '+order.time+'–'+order.endTime+' ET':order.service==='package'?'Transportation / delivery service':'Ride transportation')+(order.date?' - '+order.date:''));var amt=Number(ex.amount!=null?ex.amount:(order.total||0)).toFixed(2);
-    if(grouped){desc='Babysitting ('+parts.lineItems.length+' sessions)';amt=parts.total.toFixed(2);}
+    var bill=ex.billTo||(String(order.promoCode||'').toUpperCase()==='TKA'?'The Kingdom Academy':(order.customerName||''));var desc=ex.description||((order.service==='babysitting'?'HH Community Care '+order.time+'–'+order.endTime+' ET':order.service==='package'?'Transportation / delivery service':'Ride transportation')+(order.date?' - '+order.date:''));var amt=Number(ex.amount!=null?ex.amount:(order.total||0)).toFixed(2);
+    if(grouped){desc='HH Community Care ('+parts.lineItems.length+' sessions)';amt=parts.total.toFixed(2);}
     dialog.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><p class="eyebrow">Create from booking</p><h2>'+(ex.number?'Edit invoice':'Create invoice')+'</h2><p>Order '+esc(order.id)+'</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">&times;</button></div><div class="invoice-builder-grid">'+
       '<label>Invoice number<input name="number" required value="'+esc(ex.number||numberFor(order))+'"></label>'+
       '<label>Due date<input name="dueDate" type="date" required value="'+esc(ex.dueDate||due())+'"></label>'+
@@ -112,7 +112,7 @@ document.addEventListener('DOMContentLoaded', function(){
       '<label>Invoice number<input name="number" required value="'+esc(numberFor(orders[0]))+'"></label>'+
       '<label>Due date<input name="dueDate" type="date" required value="'+esc(due())+'"></label>'+
       '<label class="invoice-wide">Bill to<input name="billTo" required placeholder="Business, school, parent, or organization" value="'+esc(groupPayer||(allTka?'The Kingdom Academy':sameName))+'"></label>'+
-      '<label class="invoice-wide">Invoice description<input name="description" required value="'+(mixed?'Transportation and babysitting services':'Booked services')+'"></label>'+
+      '<label class="invoice-wide">Invoice description<input name="description" required value="'+(mixed?'Transportation and HH Community Care services':'Booked services')+'"></label>'+
       '<label class="invoice-wide">Notes<textarea name="notes" rows="3" placeholder="Optional note for the payer"></textarea></label></div>'+
       '<div class="invoice-line-preview">'+previewInvoiceLines(lineItems)+'</div>'+
       '<div class="invoice-builder-summary"><p>Orders: '+orders.length+'</p><p>Subtotal: $'+subtotal.toFixed(2)+'</p>'+(discount?'<p>Booking discount: −$'+discount.toFixed(2)+'</p>':'')+'<p><strong>Total: $'+total.toFixed(2)+'</strong></p></div>'+
@@ -154,10 +154,10 @@ document.addEventListener('DOMContentLoaded', function(){
     var anchor=orders.find(o=>o.id===primaryId);
     if(anchor)orders.sort((a,b)=>Number(billNorm(b.customerName)===billNorm(anchor.customerName))-Number(billNorm(a.customerName)===billNorm(anchor.customerName)));
     var d=document.createElement('dialog');d.className='invoice-builder-dialog';d.setAttribute('aria-labelledby','combine-booking-heading');
-    var list=orders.map(o=>'<label class="admin-invoice-select"><input type="checkbox" name="booking" value="'+esc(o.id)+'" '+(o===anchor?'checked':'')+'> <span><strong>'+(o.service==='babysitting'?'Babysitting':'Ride')+'</strong> · '+esc(o.customerName||'Customer')+' · '+esc(o.date||'No date')+' · $'+Number(o.total).toFixed(2)+'<br><small>'+esc(o.id)+'</small></span></label>').join('');
-    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="combine-booking-heading">Combine bookings</h2><p>Choose two or more bookings for the same payer. For a ride and babysitting, select one of each. You’ll review one total and get one payment link.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div>'+
+    var list=orders.map(o=>'<label class="admin-invoice-select"><input type="checkbox" name="booking" value="'+esc(o.id)+'" '+(o===anchor?'checked':'')+'> <span><strong>'+(o.service==='babysitting'?'HH Community Care':'Ride')+'</strong> · '+esc(o.customerName||'Customer')+' · '+esc(o.date||'No date')+' · $'+Number(o.total).toFixed(2)+'<br><small>'+esc(o.id)+'</small></span></label>').join('');
+    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="combine-booking-heading">Combine bookings</h2><p>Choose two or more bookings for the same payer. For a ride and HH Community Care, select one of each. You’ll review one total and get one payment link.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div>'+
       '<p>Only unpaid, approved bookings without an existing invoice are listed.</p>'+
-      (list?'<div class="invoice-line-preview">'+list+'</div>':'<p>No eligible bookings. Save the babysitting booking and approve the ride first.</p>')+
+      (list?'<div class="invoice-line-preview">'+list+'</div>':'<p>No eligible bookings. Save the HH Community Care booking and approve the ride first.</p>')+
       '<div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-cancel-invoice>Cancel</button><button type="submit" class="button button-primary" disabled>Review combined invoice</button></div></form>';
     var f=d.querySelector('form'),button=f.querySelector('[type=submit]');
     f.addEventListener('change',()=>{button.disabled=new FormData(f).getAll('booking').length<2});
@@ -199,7 +199,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var combine=document.createElement('button');combine.type='button';combine.className='button button-primary combined-invoice-action';combine.dataset.combinedInvoice='';combine.textContent='Combine bookings';
     combine.addEventListener('click',()=>openBookingPicker());controls.append(combine);
     var groupsButton=document.createElement('button');groupsButton.type='button';groupsButton.className='button button-secondary';groupsButton.textContent='Billing Groups';groupsButton.addEventListener('click',billModal);controls.append(groupsButton);
-    var h=document.createElement('span');h.className='admin-invoice-help';h.textContent='Put a ride and babysitting on one invoice with one payment link.';controls.append(h)
+    var h=document.createElement('span');h.className='admin-invoice-help';h.textContent='Put a ride and HH Community Care on one invoice with one payment link.';controls.append(h)
   }
 });
 </script>
@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function(){
     const d=document.createElement('dialog');
     d.className='invoice-builder-dialog';
     d.setAttribute('aria-labelledby','sitting-quote-heading');
-    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">Book babysitting</h2><p>$15 per hour. Save 20% on two or more different dates.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit" value="save">Save booking</button><button class="button button-secondary" type="submit" value="quote">Preview quote</button></div><p>All sessions are saved on one order, with dates and times itemized for invoicing. It does not send an invoice or collect payment.</p></form>';
+    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2 id="sitting-quote-heading">Book HH Community Care</h2><p>Standard $15/hr · Approved hardship $13/hr · Two or more dates $12/hr. Lowest eligible rate applies; discounts do not stack.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-builder-grid"><label class="invoice-wide">Parent or payer name<input name="billTo" required maxlength="100" autocomplete="off"></label><label class="invoice-wide"><span><input type="checkbox" name="communityCare" style="width:auto"> Apply approved hardship rate ($13/hr)</span></label></div><p>Choose the date, start time, and end time for each session. Times are Eastern.</p><div data-sit-sessions></div><button type="button" class="button button-secondary" data-sit-add>+ Add another date or time</button><p class="invoice-builder-message" role="status"></p><div class="invoice-builder-summary" data-sit-preview hidden aria-live="polite"></div><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-sit-download hidden>Download quote</button><button class="button button-primary" type="submit" value="save">Save booking</button><button class="button button-secondary" type="submit" value="quote">Preview quote</button></div><p>All sessions are saved on one order, with dates and times itemized for invoicing. It does not send an invoice or collect payment.</p></form>';
     const form=d.querySelector('form'), sessions=d.querySelector('[data-sit-sessions]'), preview=d.querySelector('[data-sit-preview]'), download=d.querySelector('[data-sit-download]'), message=d.querySelector('[role="status"]'), add=d.querySelector('[data-sit-add]');
     let file='', quoteId='', version=0;
     const requestId=crypto.randomUUID();
@@ -250,7 +250,7 @@ document.addEventListener('DOMContentLoaded', function(){
       e.preventDefault();clear();
       const rev=version, booking=e.submitter?.value!=='quote';buttons.forEach(b=>b.disabled=true);
       try {
-        const body={billTo:form.elements.billTo.value,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
+        const body={billTo:form.elements.billTo.value,communityCare:form.elements.communityCare.checked,sessions:[...sessions.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))};
         if(booking) {
           const result=await request('POST',{...body,action:'save_bookings',requestId});
           const saved=result.order;
@@ -269,7 +269,7 @@ document.addEventListener('DOMContentLoaded', function(){
         }
         const quote=await request('POST',body);
         if(rev!==version||!d.open)return;
-        const lines=['HUSTLE HALL TRANSPORT','Babysitting quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.amountCents)),'','Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
+        const lines=['HUSTLE HALL TRANSPORT','HH Community Care quote '+quote.quoteId,'Prepared for: '+quote.billTo,'','Sessions (Eastern time):',...quote.rows.map(s=>displayDate(s.date)+' | '+showTime(s.start)+'–'+showTime(s.end)+' | '+money(s.amountCents)),'','Pricing: '+(quote.pricingType==='multi-date'?'Multiple dates':quote.pricingType==='community-care'?'Approved hardship':'Standard'),'Rate: '+money(quote.rateCents)+' per hour','Subtotal: '+money(quote.subtotalCents),'Multi-date discount: '+money(quote.discountCents),'Quote total: '+money(quote.totalCents),'','Quote only. No booking is confirmed and no payment has been collected.','239-800-1380'];
         quoteId=quote.quoteId;file=lines.join('\n');
         preview.replaceChildren();
         for(const line of lines.filter(Boolean)){const p=document.createElement('p');p.textContent=line;preview.append(p);}
@@ -292,7 +292,7 @@ document.addEventListener('DOMContentLoaded', function(){
     try{await request('GET');}catch{return;}
     if(target.querySelector('[data-book-babysitting]'))return;
     const book=document.createElement('button');
-    book.type='button';book.className='button button-primary';book.dataset.bookBabysitting='';book.textContent='Book babysitting';
+    book.type='button';book.className='button button-primary';book.dataset.bookBabysitting='';book.textContent='Book HH Community Care';
     book.addEventListener('click',openQuote);target.append(book);
   });
 })();
