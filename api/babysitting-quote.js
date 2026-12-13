@@ -21,38 +21,44 @@ async function getAdmin(req, fetcher=fetch) {
 }
 
 const RATE=1500;
+const COMMUNITY_RATE=1300;
 const minute=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):-1;
 function getQuote(body) {
   if(!body||typeof body!=='object'||typeof body.billTo!=='string') throw new Error('Enter a name for the parent or payer.');
   const billTo=body.billTo.trim();
   if(!billTo||billTo.length>100||/[\r\n]/.test(billTo)) throw new Error('Enter a payer name of up to 100 characters.');
   if(!Array.isArray(body.sessions)||body.sessions.length<1||body.sessions.length>31) throw new Error('Add between 1 and 31 sessions.');
+  if(body.communityCare!==undefined && typeof body.communityCare!=='boolean') throw new Error('Invalid Community Care selection.');
+  const communityCare=body.communityCare===true;
+  const dateCount=new Set(body.sessions.map(s=>s?.date)).size;
+  const rate=communityCare&&dateCount<2?COMMUNITY_RATE:RATE;
   const rows=body.sessions.map(session=>{
     if(!session||typeof session.date!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(session.date)) throw new Error('Choose a valid date for each session.');
     const date=new Date(session.date+'T00:00:00Z');
     if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==session.date) throw new Error('Choose a valid date for each session.');
     const start=minute(session.start), end=minute(session.end);
     if(start<0||end<=start) throw new Error('Each session must end after it starts on the same date.');
-    return {date:session.date,start:session.start,end:session.end,minutes:end-start,amountCents:Math.round((end-start)*RATE/60)};
+    return {date:session.date,start:session.start,end:session.end,minutes:end-start,amountCents:Math.round((end-start)*rate/60)};
   }).sort((a,b)=>(a.date+' '+a.start).localeCompare(b.date+' '+b.start));
   for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
   const count=new Set(rows.map(s=>s.date)).size;
   const subtotalCents=rows.reduce((sum,s)=>sum+s.amountCents,0);
   const discountCents=count>=2?Math.round(subtotalCents/5):0;
-  return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:RATE,dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
+  return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:rate,communityCare,pricingType:count>=2?'multi-date':communityCare?'community-care':'standard',dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
 
 async function checkAdmin(req, fetcher=fetch) { return (await getAdmin(req,fetcher)).status; }
 
 async function saveBookings(quote,userId,requestId,fetcher=fetch,key=process.env.SUPABASE_SERVICE_ROLE_KEY) {
   if(!key) throw new Error('Booking storage is not configured.');
-  const fingerprint=createHash('sha256').update(JSON.stringify([userId,requestId,quote.billTo,quote.rows])).digest('hex').slice(0,24);
+  const fingerprint=createHash('sha256').update(JSON.stringify([userId,requestId,quote.billTo,quote.rows,quote.pricingType])).digest('hex').slice(0,24);
   const first=quote.rows[0];
   const order={
     id:'HHT-SIT-'+fingerprint,service:'babysitting',status:'Accepted',customerName:quote.billTo,
     date:first.date,time:first.start,endTime:first.end,
     minutes:quote.rows.reduce((sum,row)=>sum+row.minutes,0),
     sessions:quote.rows.map(row=>({...row,amount:row.amountCents/100})),
+    communityCare:quote.communityCare,pricingType:quote.pricingType,bookingRate:quote.rateCents/100,
     bookingSubtotal:quote.subtotalCents/100,bookingDiscount:quote.discountCents/100,
     total:quote.totalCents/100,createdAt:new Date().toISOString(),paymentStatus:'Not paid',accountId:userId
   };
@@ -83,7 +89,7 @@ async function handler(req,res) {
   if(req.method!=='GET'&&req.method!=='POST'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed.'});}
   let access;
   try{access=await getAdmin(req);}catch{return res.status(503).json({error:'Could not verify admin access. Try again.'});}
-  if(access.status!==200) return res.status(access.status).json({error:access.status===401?'Sign in again to continue.':'Only administrators can create babysitting quotes.'});
+  if(access.status!==200) return res.status(access.status).json({error:access.status===401?'Sign in again to continue.':'Only administrators can create HH Community Care quotes.'});
   if(req.method==='GET')return res.status(200).json({allowed:true});
   let quote;
   try{quote=getQuote(req.body);}catch(err){return res.status(400).json({error:err.message});}
