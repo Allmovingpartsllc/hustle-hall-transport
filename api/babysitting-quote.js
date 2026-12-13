@@ -21,7 +21,7 @@ async function getAdmin(req, fetcher=fetch) {
 }
 
 const RATE=1500;
-const COMMUNITY_RATE=1300;
+const COMMUNITY_RATE=1200;
 const minute=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):-1;
 function getQuote(body) {
   if(!body||typeof body!=='object'||typeof body.billTo!=='string') throw new Error('Enter a name for the parent or payer.');
@@ -30,8 +30,7 @@ function getQuote(body) {
   if(!Array.isArray(body.sessions)||body.sessions.length<1||body.sessions.length>31) throw new Error('Add between 1 and 31 sessions.');
   if(body.communityCare!==undefined && typeof body.communityCare!=='boolean') throw new Error('Invalid Community Care selection.');
   const communityCare=body.communityCare===true;
-  const dateCount=new Set(body.sessions.map(s=>s?.date)).size;
-  const rate=communityCare&&dateCount<2?COMMUNITY_RATE:RATE;
+  const rate=communityCare?COMMUNITY_RATE:RATE;
   const rows=body.sessions.map(session=>{
     if(!session||typeof session.date!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(session.date)) throw new Error('Choose a valid date for each session.');
     const date=new Date(session.date+'T00:00:00Z');
@@ -43,8 +42,8 @@ function getQuote(body) {
   for(let i=1;i<rows.length;i++) if(rows[i-1].date===rows[i].date&&rows[i-1].end>rows[i].start) throw new Error('Sessions on the same date can’t overlap.');
   const count=new Set(rows.map(s=>s.date)).size;
   const subtotalCents=rows.reduce((sum,s)=>sum+s.amountCents,0);
-  const discountCents=count>=2?Math.round(subtotalCents/5):0;
-  return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:rate,communityCare,pricingType:count>=2?'multi-date':communityCare?'community-care':'standard',dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
+  const discountCents=count>=2?Math.round(subtotalCents/10):0;
+  return {quoteId:'HHT-SIT-'+randomUUID().slice(0,8).toUpperCase(),billTo,rows,rateCents:rate,communityCare,pricingType:communityCare?(count>=2?'community-care-multi-date':'community-care'):(count>=2?'multi-date':'standard'),dateCount:count,subtotalCents,discountCents,totalCents:subtotalCents-discountCents};
 }
 
 async function checkAdmin(req, fetcher=fetch) { return (await getAdmin(req,fetcher)).status; }
