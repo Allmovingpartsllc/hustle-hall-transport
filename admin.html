@@ -68,7 +68,7 @@ document.addEventListener('DOMContentLoaded', function(){
   function bookingInvoiceParts(orders){
     const mixed=orders.some(o=>o.service==='ride')&&orders.some(o=>o.service==='babysitting');
     const lineItems=orders.flatMap(o=>{
-      const segments=sitterLines(o);if(segments.length)return segments;
+      const segments=sitterLines(o);if(segments.length)return mixed&&o.pricingType==='community-care'?segments.map((segment,i)=>({...segment,amount:Math.round(Number(o.sessions[i].minutes)*1500/60)/100})):segments;
       const cents=Math.round((Number(o.total||0)+(mixed&&o.service==='ride'?Math.max(0,Number(o.promoDiscount)||0):0))*100);
       return [{orderId:o.id,customerName:o.customerName||'',description:o.service==='babysitting'?'HH Community Care '+o.time+'–'+o.endTime+' ET':'Ride transportation'+(o.time?' at '+o.time+' ET':''),serviceDate:o.date||'',pickup:o.pickup||'',delivery:o.delivery||'',amount:cents/100}];
     });
