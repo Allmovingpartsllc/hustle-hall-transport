@@ -101,7 +101,7 @@ function calculatePromo(form, subtotal, options = {}) {
       messageText = 'TUESDAY5 applies automatically to one-way Tuesday rides with pickup from 2 PM to 5 PM and a route of 15 miles or less.';
     }
   } else if (code && !promo) {
-    messageText = 'That promo code is not available.';
+    messageText = 'That promo code is not available. You can continue without it.';
   } else if (promo?.service && promo.service !== form.dataset.service) {
     messageText = 'This promo applies to rides only.';
   } else if (isMultiRide && code && !promo?.allowMultiRide) {
@@ -266,7 +266,7 @@ function addSchedulingFields() {
       grid.insertAdjacentHTML('beforeend', '<label>Pickup date<input name="date" type="date" required></label><label>Pickup time<input name="time" type="time" required></label>');
     }
     if (!form.elements.dropoffTime) {
-      grid.insertAdjacentHTML('beforeend', '<label>Preferred drop-off time<input name="dropoffTime" type="time" required></label>');
+      grid.insertAdjacentHTML('beforeend', '<label>Preferred drop-off time (optional)<input name="dropoffTime" type="time"></label>');
     }
     if (service === 'package' && !form.querySelector('.package-mileage-disclaimer')) {
       form.querySelector('.quote-card')?.insertAdjacentHTML('beforeend', '<p class="package-mileage-disclaimer"><strong>Distance pricing disclaimer:</strong> Package delivery prices include the selected package rate. Deliveries over 20 miles include a $10 distance surcharge, plus $0.35 for each additional mile after the first 20 miles. Final pricing will be confirmed before pickup. Additional charges may apply for oversized, heavy, fragile, or special-handling items.</p>');
@@ -290,7 +290,7 @@ addPaymentFields();
 function addPromoFields() {
   document.querySelectorAll('[data-booking-form]').forEach((form) => {
     if (form.elements.promoCode) return;
-    form.querySelector('.quote-card')?.insertAdjacentHTML('beforebegin', '<section class="promo-section"><h2>Promo code</h2><div class="form-grid"><label class="form-wide">Enter a promo code (optional)<input name="promoCode" autocomplete="off" autocapitalize="characters"></label></div><p class="promo-auto-note">Tuesday special: eligible one-way rides scheduled Tuesday from 2 PM to 5 PM, up to 15 miles, are automatically reduced to $5. No code entry is required.</p><p class="promo-message" data-promo-message aria-live="polite"></p></section>');
+    form.querySelector('.quote-card')?.insertAdjacentHTML('beforebegin', '<section class="promo-section"><h2>Promo code (optional)</h2><div class="form-grid"><label class="form-wide">Enter a promo code (optional)<input name="promoCode" autocomplete="off" autocapitalize="characters"></label></div><p>No code? Leave this blank and continue to payment.</p><p class="promo-auto-note">Tuesday special: eligible one-way rides scheduled Tuesday from 2 PM to 5 PM, up to 15 miles, are automatically reduced to $5. No code entry is required.</p><p class="promo-message" data-promo-message aria-live="polite"></p></section>');
     if (form.dataset.service !== 'ride') form.querySelector('.promo-auto-note')?.remove();
     form.querySelector('.quote-total')?.insertAdjacentHTML('beforebegin', '<div class="quote-row" data-promo-discount-row hidden><span>Promo discount</span><strong data-promo-discount>-$0.00</strong></div>');
   });
@@ -327,9 +327,15 @@ function setupMultiRideBooking(form) {
     }
     multiFields.querySelectorAll('input, textarea, select').forEach((field) => {
       field.disabled = !isMultiRide;
-      field.required = isMultiRide;
+      field.required = isMultiRide && field.name !== 'multiRideDetails';
     });
     const ridesPerDay = Math.max(1, Math.min(2, Number(form.elements.ridesPerDay?.value || 1)));
+    for (const name of ['date', 'time', 'dropoffTime']) {
+      const field = form.elements[name]; if (!field) continue;
+      field.disabled = isMultiRide || name === 'dropoffTime';
+      field.required = !isMultiRide && name !== 'dropoffTime';
+      field.closest('label').hidden = field.disabled;
+    }
     const secondRideTimeLabel = form.querySelector('[data-second-daily-ride-time]');
     if (secondRideTimeLabel) secondRideTimeLabel.hidden = !isMultiRide || ridesPerDay !== 2;
     if (form.elements.dailyEndTime) {
@@ -340,13 +346,14 @@ function setupMultiRideBooking(form) {
     [distanceLabel, timeLabel, routeTools, routeMap].filter(Boolean).forEach((element) => {
       element.hidden = false;
     });
-    if (form.elements.miles) form.elements.miles.disabled = false;
-    if (form.elements.minutes) form.elements.minutes.disabled = false;
+    if (form.elements.miles) { form.elements.miles.disabled = false; distanceLabel.hidden = true; }
+    if (form.elements.minutes) { form.elements.minutes.disabled = false; timeLabel.hidden = true; }
     if (paymentSection) paymentSection.hidden = isMultiRide;
     if (paymentNotice) paymentNotice.hidden = isMultiRide;
     const promoSection = form.querySelector('.promo-section');
     if (promoSection) promoSection.hidden = false;
-    if (form.elements.promoCode) form.elements.promoCode.disabled = false;
+    if (form.elements.promoCode) { form.elements.promoCode.disabled = false; form.elements.promoCode.required = false; form.elements.promoCode.setCustomValidity(''); }
+    if (form.elements.paymentMethod) form.elements.paymentMethod.disabled = isMultiRide;
     form.querySelector('.quote-total span')?.replaceChildren(isMultiRide ? 'Pre-approval estimate' : 'Estimated fare');
     quoteText.textContent = isRoundTrip
       ? 'Round trips include two separately calculated legs, with a $3 base fare per leg. Select your return date and pickup time. Enter a promo code to see any eligible discount.'
@@ -370,6 +377,9 @@ function setupGuidedBooking(form) {
   const steps = Array.from(form.querySelectorAll(':scope > section:not(.promo-section):not(.payment-section), :scope > .quote-card'));
   if (steps.length !== 5) return;
   const review = steps[4];
+  if (form.elements.promoCode) { form.elements.promoCode.required = false; form.elements.promoCode.setCustomValidity(''); }
+  const optionalPromo = form.querySelector('.promo-section');
+  if (optionalPromo) { const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = 'Have a promo code? (optional)'; details.append(summary); for (const child of [...optionalPromo.children]) { if (child.tagName !== 'H2') details.append(child); else child.remove(); } optionalPromo.append(details); }
   const extras = [form.querySelector('.promo-section'), form.querySelector('.payment-section'), form.querySelector('.booking-submit-note'), form.querySelector(':scope > label.check'), form.querySelector(':scope > button[type="submit"]')].filter(Boolean);
   const submit = form.querySelector(':scope > button[type="submit"]');
   const panel = document.createElement('div');
@@ -403,7 +413,7 @@ function setupGuidedBooking(form) {
   }
   function validStep(index){
     for(const field of steps[index].querySelectorAll('input,select,textarea')){
-      if(field.willValidate && !field.checkValidity()){field.reportValidity();return false;}
+      if(field.name !== 'promoCode' && field.willValidate && !field.checkValidity()){field.reportValidity();return false;}
     }
     return true;
   }
@@ -524,6 +534,7 @@ document.querySelectorAll('[data-booking-form]').forEach((form) => {
       } catch (error) {
         console.warn('Stripe Checkout unavailable.', error);
         window.alert(`Your request was saved, but payment could not be started. ${error.message}`);
+        window.location.href = `receipt.html?id=${encodeURIComponent(order.id)}`;
         return;
       }
     }
