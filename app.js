@@ -364,6 +364,73 @@ function setupMultiRideBooking(form) {
 
 document.querySelectorAll('[data-booking-form]').forEach((form) => setupMultiRideBooking(form));
 
+
+/* Guided booking: keep every existing field and business rule, but present one step at a time. */
+function setupGuidedBooking(form) {
+  const steps = Array.from(form.querySelectorAll(':scope > section:not(.promo-section):not(.payment-section), :scope > .quote-card'));
+  if (steps.length !== 5) return;
+  const review = steps[4];
+  const extras = [form.querySelector('.promo-section'), form.querySelector('.payment-section'), form.querySelector('.booking-submit-note'), form.querySelector(':scope > label.check'), form.querySelector(':scope > button[type="submit"]')].filter(Boolean);
+  const submit = form.querySelector(':scope > button[type="submit"]');
+  const panel = document.createElement('div');
+  panel.className = 'guided-progress';
+  panel.innerHTML = '<p aria-live="polite" data-guide-status></p><progress max="5" value="1" style="width:100%;accent-color:#bf1c60"></progress>';
+  form.prepend(panel);
+  const nav = document.createElement('div');
+  nav.className = 'guided-nav';
+  nav.innerHTML = '<button type="button" class="button button-secondary" data-guide-back>Back</button><button type="button" class="button button-primary" data-guide-next>Next</button>';
+  form.append(nav);
+  const back = nav.querySelector('[data-guide-back]'), next = nav.querySelector('[data-guide-next]');
+  let current = 0;
+  const style = document.createElement('style');
+  style.textContent = '.booking-form [data-guide-off]{display:none!important}.guided-nav{display:flex;gap:12px;flex-wrap:wrap}.guided-nav .button{flex:1;min-height:48px}.guided-progress{padding:12px 0}.guided-progress p{font-weight:700;margin:0 0 8px}.booking-form [data-guide-off] [hidden]{display:none!important}';
+  document.head.append(style);
+  const show = (index, focus = true) => {
+    current = index;
+    steps.forEach((step,i) => {step.toggleAttribute('data-guide-off',i!==index);step.inert=i!==index;});
+    extras.forEach(el=>{el.toggleAttribute('data-guide-off',index!==4);el.inert=index!==4;});
+    back.disabled=index===0;
+    next.hidden=index===4;
+    panel.querySelector('progress').value=index+1;
+    panel.querySelector('[data-guide-status]').textContent='Step '+(index+1)+' of 5: '+(steps[index].querySelector('h2')?.textContent||'Review and pay');
+    updatePayButton();
+    if(focus){panel.scrollIntoView({block:'start'});const heading=steps[index].querySelector('h2');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}}
+  };
+  function updatePayButton(){
+    if(!submit||form.dataset.submitting==='true')return;
+    const multi=form.elements.rideType?.value==='multi';
+    submit.textContent=multi?'Send request for approval':form.elements.paymentMethod?.value==='Stripe'?'Book & pay online':'Book & pay in person';
+  }
+  function validStep(index){
+    for(const field of steps[index].querySelectorAll('input,select,textarea')){
+      if(field.willValidate && !field.checkValidity()){field.reportValidity();return false;}
+    }
+    return true;
+  }
+  back.addEventListener('click',()=>show(Math.max(0,current-1)));
+  next.addEventListener('click',async()=>{
+    if(!validStep(current))return;
+    const index=current;
+    // Calculate the package route after addresses; ride routes after trip times (including return time).
+    const routeStep=form.dataset.service==='package'?0:2;
+    if(index===routeStep){
+      next.disabled=true;next.textContent='Checking your route…';
+      try{if(!(await calculateRoute(form))){const status=form.querySelector('[data-route-status]');const message=status?.textContent||'Check your pickup and destination addresses.';if(form.dataset.service==='ride')show(1);alert(message);return;}}
+      finally{next.disabled=false;next.textContent='Next';}
+    }
+    if(current===index)show(Math.min(4,index+1));
+  });
+  form.elements.paymentMethod?.addEventListener('change',updatePayButton);
+  form.elements.rideType?.addEventListener('change',updatePayButton);
+  form.addEventListener('invalid',e=>{
+    const index=steps.findIndex(step=>step.contains(e.target));
+    if(index>=0&&index!==current)show(index);
+  },true);
+  form.addEventListener('submit',e=>{if(current!==4){e.preventDefault();e.stopImmediatePropagation();next.click();}},true);
+  show(0,false);
+}
+document.querySelectorAll('[data-booking-form]').forEach(setupGuidedBooking);
+
 document.querySelectorAll('[data-booking-form]').forEach((form) => {
   const calculator = form.dataset.service === 'package' ? calculatePackage : calculateRide;
   form.addEventListener('input', () => calculator(form));
