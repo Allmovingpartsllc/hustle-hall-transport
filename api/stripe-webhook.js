@@ -29,13 +29,18 @@ async function saveOrder(id, payload) {
 }
 
 async function updatePaymentStatus(session, paymentStatus) {
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !session.metadata?.bookingId) return;
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !session.metadata?.bookingId || session.metadata?.paymentType === 'merchandise') return;
 
   const host = await loadOrder(session.metadata.bookingId);
   if (!host) return;
   const hostPayload = host.payload || {};
   const invoice = hostPayload.invoice || {};
   const combinedInvoice = hostPayload.combinedInvoice || {};
+  if (session.metadata?.paymentType === 'invoice') {
+    if (session.metadata.invoiceVersion && session.metadata.invoiceVersion !== require('crypto').createHash('sha256').update(invoice.token || '').digest('hex')) throw new Error('Payment references a superseded invoice.');
+    if (!invoice.token || session.metadata.invoiceNumber !== (invoice.number || '')) throw new Error('Invoice payment reference does not match.');
+    if (session.payment_status === 'paid' && (session.currency !== 'usd' || session.amount_total !== Math.round(Number(invoice.amount)*100))) throw new Error('Invoice payment amount does not match.');
+  }
   const isCombinedInvoice = session.metadata?.paymentType === 'combined_invoice'
     && Array.isArray(combinedInvoice.sourceOrderIds)
     && combinedInvoice.sourceOrderIds.length;
@@ -51,6 +56,7 @@ async function updatePaymentStatus(session, paymentStatus) {
     const row = orderId === host.id ? host : await loadOrder(orderId);
     if (!row) continue;
     const currentPayload = row.payload || {};
+    if (currentPayload.paymentStatus === 'Paid' && paymentStatus !== 'Paid') continue;
     const payload = {
       ...currentPayload,
       paymentStatus,
@@ -119,33 +125,7 @@ async function sendPaidBookingReceipt(session) {
     'Service: ' + service,
     'Payment status: Paid',
     'Discount or promotion: ' + promo,
-    'Amount paid: (req, res) {
-  if (req.method !== 'POST') return res.status(405).send('Method not allowed');
-  if (!process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(500).send('Stripe webhook is not configured.');
-
-  try {
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-    const raw = Buffer.isBuffer(req.body) || typeof req.body === 'string' ? req.body : await (async () => {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      return Buffer.concat(chunks);
-    })();
-    const event = stripe.webhooks.constructEvent(raw, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
-    const session = event.data.object;
-    if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type) && session.payment_status === 'paid') {
-      await updatePaymentStatus(session, 'Paid');
-      await sendPaidBookingReceipt(session);
-    }
-    if (event.type === 'checkout.session.async_payment_failed') await updatePaymentStatus(event.data.object, 'Payment failed');
-    return res.status(200).json({ received: true });
-  } catch (error) {
-    console.error('Stripe webhook error:', error.message);
-    return res.status(400).send('Webhook verification failed.');
-  }
-};
-
-module.exports.config = { api: { bodyParser: false } };
- + amount + ' USD',
+    'Amount paid: $' + amount + ' USD',
     'Payment reference: ' + session.id,
     'View or print your receipt: ' + receipt,
     'Payment receipt only; service availability and scheduling are subject to your booking status.',
@@ -178,10 +158,16 @@ module.exports = async function handler(req, res) {
 
   try {
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-    const event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
-    if (event.type === 'checkout.session.completed') await updatePaymentStatus(event.data.object, 'Paid');
-    if (event.type === 'checkout.session.async_payment_succeeded') await updatePaymentStatus(event.data.object, 'Paid');
-    if (event.type === 'checkout.session.async_payment_failed') await updatePaymentStatus(event.data.object, 'Payment failed');
+    const raw = Buffer.isBuffer(req.body) || typeof req.body === 'string' ? req.body : await (async () => {
+      const chunks = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); return Buffer.concat(chunks);
+    })();
+    const event = stripe.webhooks.constructEvent(raw, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
+    const session = event.data.object;
+    if (['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type) && session.payment_status === 'paid') {
+      await updatePaymentStatus(session, 'Paid');
+      await sendPaidBookingReceipt(session);
+    }
+    if (event.type === 'checkout.session.async_payment_failed') await updatePaymentStatus(session, 'Payment failed');
     return res.status(200).json({ received: true });
   } catch (error) {
     console.error('Stripe webhook error:', error.message);

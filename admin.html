@@ -30,7 +30,7 @@ document.addEventListener('DOMContentLoaded', function(){
   function invoiceUrl(order){var ref=order&&order.invoiceRef,host=ref&&ref.hostOrderId?readOrders().find(function(x){return x.id===ref.hostOrderId}):order;var inv=host&&host.invoice;if(!host||!inv||!inv.token)return '';var u=new URL('/invoice.html',location.origin);u.searchParams.set('id',host.id);u.searchParams.set('token',inv.token);return u.toString()}
   function invoiceLocked(order){return Boolean(order.invoiceRef || order.combinedInto || order.combinedInvoice || (order.invoice&&order.invoice.token))}
   async function persistOrders(changed){
-    saveOrders(changed);
+    saveOrders(readOrders().map(o=>changed.find(c=>c.id===o.id)||o));
     var client=await hhtSupabaseReady;
     for(var i=0;i<changed.length;i++){
       var result=await client.from('orders').update({payload:changed[i]}).eq('id',changed[i].id);
@@ -137,6 +137,43 @@ document.addEventListener('DOMContentLoaded', function(){
 
   function billNorm(v){return String(v||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,' ')}
   function billEligible(o){return o&&['ride','babysitting'].includes(o.service)&&!invoiceLocked(o)&&!['Paid','Cancelled','Rejected','Pending Approval'].includes(o.paymentStatus)&&!['Cancelled','Rejected','Pending Approval'].includes(o.status)&&!o.quotePending&&Number(o.total)>0}
+  function existingInvoiceEligible(o){
+    return o&&o.invoice?.token&&(!o.invoiceRef||o.invoiceRef.hostOrderId===o.id)&&!o.invoiceMergeLock&&
+      !['Paid','Cancelled','Rejected','Void','Superseded'].includes(o.invoice.status)&&
+      !['Paid','Cancelled','Rejected','Pending Approval'].includes(o.paymentStatus)&&
+      !['Cancelled','Rejected','Pending Approval'].includes(o.status)&&Number(o.invoice.amount)>0;
+  }
+  function openInvoiceMerge(primaryId){
+    const orders=readOrders().filter(existingInvoiceEligible),anchor=orders.find(o=>o.id===primaryId);
+    const norm=o=>billNorm(o.invoice.billTo||o.customerName);
+    const d=document.createElement('dialog');d.className='invoice-builder-dialog';
+    const options=orders.map(o=>'<label class="admin-invoice-select"><input type="checkbox" value="'+esc(o.id)+'" name="invoice" '+(o===anchor?'checked':'')+'><span><strong>'+esc(o.invoice.billTo||o.customerName)+'</strong> · '+esc(o.invoice.number)+' · $'+Number(o.invoice.amount).toFixed(2)+'<br><small>'+esc(o.invoice.description||'')+'</small></span></label>').join('');
+    d.innerHTML='<form class="invoice-builder-form"><div class="invoice-builder-header"><div><h2>Combine existing invoices</h2><p>Select unpaid invoices for the same payer. Existing amounts and discounts stay unchanged; old payment links will be retired.</p></div><button type="button" class="invoice-dialog-close" aria-label="Close">×</button></div><div class="invoice-line-preview">'+(options||'No unpaid invoices are available.')+'</div><div class="invoice-builder-summary" data-merge-summary></div><p class="invoice-builder-message" aria-live="polite"></p><div class="invoice-builder-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary" disabled>Combine invoices</button></div></form>';
+    const form=d.querySelector('form'),submit=form.querySelector('[type=submit]'),message=form.querySelector('.invoice-builder-message');
+    const selected=()=>orders.filter(o=>new FormData(form).getAll('invoice').includes(o.id));
+    function review(){
+      const list=selected(),same=list.length>0&&norm(list[0])&&list.every(o=>norm(o)===norm(list[0]));
+      submit.disabled=list.length<2||!same;
+      form.querySelector('[data-merge-summary]').textContent=list.length+' selected · Total $'+list.reduce((sum,o)=>sum+Number(o.invoice.amount),0).toFixed(2);
+      message.textContent=list.length>1&&!same?'Select invoices with the same Bill to name.':'';
+    }
+    form.addEventListener('change',review);review();
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();const picks=selected();if(submit.disabled)return;
+      submit.disabled=true;submit.textContent='Combining…';message.textContent='';
+      try{
+        const client=await hhtSupabaseReady;const {data:{session}}=await client.auth.getSession();
+        if(!session)throw new Error('Please sign in again.');
+        const response=await fetch('/api/create-invoice-checkout-session',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},body:JSON.stringify({action:'merge',ids:picks.map(o=>o.id),tokens:picks.map(o=>o.invoice.token)})});
+        const result=await response.json();if(!response.ok)throw new Error(result.error||'Unable to combine invoices.');
+        const link=document.createElement('a');link.className='button button-primary';link.href=result.url;link.target='_blank';link.rel='noopener';link.textContent='Open combined invoice';
+        form.querySelector('.invoice-builder-actions').replaceChildren(link);form.querySelectorAll('input').forEach(x=>x.disabled=true);
+        message.textContent='Combined invoice saved. Share this one payment link with the customer.';
+        if(typeof syncCloudOrders==='function')await syncCloudOrders();
+      }catch(error){message.textContent=error.message||'Unable to combine invoices.';submit.disabled=false;submit.textContent='Combine invoices';}
+    });
+    d.querySelectorAll('button[type=button]').forEach(b=>b.onclick=()=>d.close());d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+  }
   function billGroups(){try{return JSON.parse(localStorage.getItem('hhtGroups')||'[]')}catch(e){return []}}
   function billSave(g){localStorage.setItem('hhtGroups',JSON.stringify(g))}
   function billRides(group){var names=group.riders.map(billNorm);return readOrders().filter(function(o){return billEligible(o)&&names.includes(billNorm(o.customerName))})}
@@ -175,18 +212,20 @@ document.addEventListener('DOMContentLoaded', function(){
     var orders=readOrders();
     body.querySelectorAll('tr').forEach(function(row){
       var link=row.querySelector('a[data-order-details]'),cell=row.lastElementChild;if(!link||!cell)return;
-      var order=orders.find(x=>x.id===link.dataset.orderDetails);if(!order||!['ride','babysitting'].includes(order.service))return;
+      var order=orders.find(x=>x.id===link.dataset.orderDetails);if(!order||!['ride','babysitting','package'].includes(order.service))return;
       var legacy=cell.querySelector('[data-combine-row]');if(legacy)legacy.remove();
       var receipt=Array.from(cell.querySelectorAll('a')).find(a=>a.textContent.trim()==='Create Invoice');if(receipt)receipt.remove();
       if(!cell.querySelector('[data-create-invoice]')){
         var b=document.createElement('button');b.type='button';b.className='button button-primary';b.dataset.createInvoice=order.id;b.textContent=invoiceLocked(order)?'View invoice':'Create invoice';cell.insertBefore(b,cell.querySelector('.order-request-time')||null)
       }
+      if(existingInvoiceEligible(order)&&!cell.querySelector('[data-merge-invoice]')){var merge=document.createElement('button');merge.type='button';merge.className='button button-primary';merge.dataset.mergeInvoice=order.id;merge.textContent='Combine invoices';cell.insertBefore(merge,cell.querySelector('.order-request-time')||null);}
       if(billEligible(order)&&!cell.querySelector('[data-pick-combined]')){
         var pick=document.createElement('button');pick.type='button';pick.className='button button-primary';pick.dataset.pickCombined=order.id;pick.textContent='Combine bookings';cell.insertBefore(pick,cell.querySelector('.order-request-time')||null);
       }
     });
   }
   body.addEventListener('click',function(e){
+    var merge=e.target.closest('[data-merge-invoice]');if(merge){openInvoiceMerge(merge.dataset.mergeInvoice);return;}
     var pick=e.target.closest('[data-pick-combined]');if(pick){openBookingPicker(pick.dataset.pickCombined);return;}
     var b=e.target.closest('[data-create-invoice]');if(!b)return;
     var order=readOrders().find(x=>x.id===b.dataset.createInvoice);if(!order)return;
@@ -198,6 +237,7 @@ document.addEventListener('DOMContentLoaded', function(){
   if(controls&&!controls.querySelector('[data-combined-invoice]')){
     var combine=document.createElement('button');combine.type='button';combine.className='button button-primary combined-invoice-action';combine.dataset.combinedInvoice='';combine.textContent='Combine bookings';
     combine.addEventListener('click',()=>openBookingPicker());controls.append(combine);
+    var mergeButton=document.createElement('button');mergeButton.type='button';mergeButton.className='button button-primary';mergeButton.textContent='Combine invoices';mergeButton.addEventListener('click',()=>openInvoiceMerge());controls.append(mergeButton);
     var groupsButton=document.createElement('button');groupsButton.type='button';groupsButton.className='button button-secondary';groupsButton.textContent='Billing Groups';groupsButton.addEventListener('click',billModal);controls.append(groupsButton);
     var h=document.createElement('span');h.className='admin-invoice-help';h.textContent='Put a ride and HH Community Care on one invoice with one payment link.';controls.append(h)
   }

@@ -125,6 +125,16 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: 'A valid booking is required.' });
     }
 
+    // An individually invoiced or merged booking must be paid through its invoice, not a second checkout.
+    const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!key) return res.status(503).json({error:'Booking payment service is unavailable.'});
+    const lookup=async()=>{
+      const response=await fetch('https://ucopmutxwsrgnudsyuhz.supabase.co/rest/v1/orders?id=eq.'+encodeURIComponent(order.id)+'&select=payload',{headers:{apikey:key,Authorization:'Bearer '+key}});
+      if(!response.ok)throw new Error('Could not verify booking payment status.');
+      return (await response.json())[0]?.payload;
+    };
+    const blocked=p=>p&&(p.invoiceMergeLock||p.invoiceRef||p.invoice?.token||p.paymentStatus==='Paid');
+    if(blocked(await lookup()))return res.status(409).json({error:'This booking has an invoice or has already been paid. Use the invoice payment link.'});
     const amount = Number(calculateTotal(order).toFixed(2));
     if (!Number.isFinite(amount) || amount < 0.5) {
       return res.status(400).json({ error: 'A valid booking amount is required.' });
@@ -163,6 +173,7 @@ module.exports = async function handler(req, res) {
       cancel_url: receiptUrl + '&payment=cancelled'
     });
 
+    if(blocked(await lookup())){await stripe.checkout.sessions.expire(session.id);return res.status(409).json({error:'This booking now has an invoice. Use the invoice payment link.'});}
     return res.status(200).json({ url: session.url, sessionId: session.id });
   } catch (error) {
     console.error('Stripe Checkout error:', error);

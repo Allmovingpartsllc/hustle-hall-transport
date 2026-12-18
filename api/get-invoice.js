@@ -21,6 +21,9 @@ module.exports = async function handler(req, res) {
     if (!row) return res.status(404).json({ error: 'Invoice not found.' });
     const order = row.payload || {};
     const invoice = order.invoice || {};
+    if (order.invoiceMergeLock) return res.status(409).json({error:'This invoice is currently being combined. Please try again shortly.'});
+    if (order.supersededInvoiceTokens?.includes(token)) return res.status(409).json({error:'This invoice was combined with another invoice. Please request the new combined payment link.'});
+    if (order.invoiceRef && order.invoiceRef.hostOrderId !== row.id) return res.status(409).json({error:'Please use the combined invoice payment link.'});
     if (!invoice.token || invoice.token !== token) return res.status(404).json({ error: 'Invoice not found.' });
 
     const lineItems = Array.isArray(invoice.lineItems) && invoice.lineItems.length
